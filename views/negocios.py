@@ -495,8 +495,8 @@ def _campanas_card(b: pd.DataFrame, label: str) -> None:
         if not names:
             st.info(
                 "No hay negocios de clientes que llegaron por anuncios en el período. "
-                "Si el período se cargó antes de sumar las campañas, usá "
-                '"Recargar período desde API".'
+                "Ningún negocio trae la Información de origen del contacto: "
+                "importá un export de Bitrix con todos los campos."
                 if (b["Origen"] == "").all()
                 else "No hay negocios de clientes que llegaron por anuncios en el período."
             )
@@ -551,8 +551,7 @@ def _load(kind: str, start, end, p_start, p_end):
     En "Mes" se leen los últimos 6 meses de una vez: el anterior y la
     tendencia salen de ahí. En los demás períodos no hay mini línea (la
     evolución se ve en la tarjeta "Mes a mes")."""
-    force = data.flag("_force_period")
-    b, sources, warns = data.deals_created_between(start, end, force_refresh=force)
+    b, sources, warns = data.deals_created_between(start, end)
     if kind != "Mes":
         prev_b, prev_sources, prev_warns = data.deals_created_between(p_start, p_end)
         prev_ok = any(src != "error" for src in prev_sources.values())
@@ -593,7 +592,7 @@ def _load(kind: str, start, end, p_start, p_end):
 # Página
 # ---------------------------------------------------------------------------
 def render() -> None:
-    period = period_filter(st.session_state["_months_bot"], reload_button=True)
+    period = period_filter(st.session_state["_months_bot"])
     if period is None:
         ui.page_header("Negocios Bitrix24")
         st.info("Elegí un rango válido en la barra lateral.")

@@ -39,7 +39,7 @@ El resto queda SIN CLASIFICAR hasta que se revise en [[Clasificación manual]]. 
 
 ## Negocios de Bitrix24
 
-Se toman los negocios del pipeline de venta de máquinas, con su etapa actual y la anterior, las fechas de creación y del último movimiento, el cliente, la empresa, el teléfono, la fuente y el motivo de baja.
+Los negocios llegan desde el archivo que se exporta de Bitrix24 y se importa en la aplicación (ver [[Actualización de los datos]]). Se toman los del pipeline de venta de máquinas, con su etapa actual y la anterior, las fechas de creación y del último cambio de etapa, el cliente, la empresa, el teléfono, la fuente, el motivo de baja y la información de origen del contacto.
 
 El tipo de máquina se obtiene del nombre del negocio. Se reconocen las variantes más comunes; por ejemplo, "centro de torneado" se cuenta como Torno CNC y "VMC" como Centro de mecanizado. Si el nombre no menciona la máquina, el negocio queda como "Otro / Sin clasificar". La lista completa está en [[Tipos de máquina]].
 

@@ -25,9 +25,7 @@ def _deals_for(period: periods.Period) -> tuple[pd.DataFrame, list[str]]:
     now = datetime.now()
     if nxt <= f"{now.year:04d}-{now.month:02d}":
         months.append(nxt)
-    deals, _sources, warns = data.load_bitrix_period(
-        tuple(months), force_refresh=data.flag("_force_period")
-    )
+    deals, _sources, warns = data.load_bitrix_period(tuple(months))
     return deals, warns
 
 
@@ -91,7 +89,7 @@ def _informe_card(
 
 def render() -> None:
     bot_raw = st.session_state["_bot_raw"]
-    period = period_filter(st.session_state["_months_bot"], reload_button=True)
+    period = period_filter(st.session_state["_months_bot"])
     if period is None:
         ui.page_header("Análisis preliminar")
         st.info("Elegí un rango válido en la barra lateral.")

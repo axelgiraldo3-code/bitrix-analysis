@@ -2,7 +2,7 @@
 
 1. Durante el mes, clasificar las consultas a medida que llegan (por ejemplo, una vez por semana) y sincronizar al terminar cada tanda.
 2. Antes de revisar el informe, confirmar que no queden consultas SIN CLASIFICAR. En la tabla de [[Clasificación manual]] se puede ordenar por clasificación haciendo clic en el encabezado de la columna.
-3. Al cerrar el mes, durante los primeros días del siguiente, presionar "Actualizar índice de teléfonos" y "Recargar Bitrix desde API", y recién después leer los indicadores.
+3. Importar el export de Bitrix24 una vez por semana y, al cerrar el mes, otra vez durante los primeros días del siguiente; recién después leer los indicadores. Ver [[Actualización de los datos]].
 4. Para el informe, descargar los gráficos como imagen y las tablas desde los desplegables.
 
 ## Al interpretar los resultados

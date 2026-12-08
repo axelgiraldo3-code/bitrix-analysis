@@ -1,7 +1,8 @@
-"""Smoke test end-to-end del setup: secrets, Sheets fuente/destino, Bitrix.
+"""Smoke test end-to-end del setup: secrets, Sheets fuente/destino y, si se
+pasa, un export de Bitrix24.
 
 Uso:
-    python verify_setup.py
+    python verify_setup.py [export_bitrix.csv]
 
 No modifica datos productivos: sólo crea/borra una pestaña efímera
 '__test__' en el libro destino.
@@ -11,7 +12,7 @@ from __future__ import annotations
 
 import sys
 import traceback
-from datetime import datetime
+from pathlib import Path
 
 import streamlit as st
 
@@ -57,8 +58,6 @@ def main() -> int:
         dst_id = (gs.get("dest") or {}).get("spreadsheet_id") or gs.get("dest_spreadsheet_id")
         _print(OK if src_id else FAIL, "google_sheets.source.spreadsheet_id", src_id or "FALTA")
         _print(OK if dst_id else FAIL, "google_sheets.dest.spreadsheet_id", dst_id or "FALTA")
-        wh = st.secrets["bitrix24"]["webhook_url"]
-        _print(OK, "bitrix24.webhook_url", wh[:50] + "…" if len(wh) > 50 else wh)
     except Exception as e:
         _print(FAIL, "Lectura de secrets", str(e))
         return 1
@@ -121,44 +120,24 @@ def main() -> int:
         traceback.print_exc()
         failed += 1
 
-    # 5) Bitrix
-    print("\n[5] Bitrix24")
-    try:
-        stages = bitrix.fetch_stage_map()
-        _print(OK, f"Stage map ({len(stages)} etapas)", f"'LOSE' → {stages.get('LOSE', '(no)')}")
-    except Exception as e:
-        _print(FAIL, "fetch_stage_map", str(e))
-        failed += 1
-    try:
-        opts = bitrix.fetch_userfield_options()
-        motivo_uf = opts.get("UF_CRM_1774960743170", {})
-        _print(
-            OK if motivo_uf else WARN,
-            f"Motivo de baja: {len(motivo_uf)} opciones",
-            f"'251' → {motivo_uf.get('251', '(no)')}",
-        )
-    except Exception as e:
-        _print(FAIL, "fetch_userfield_options", str(e))
-        failed += 1
-    try:
-        ym = datetime.now().strftime("%Y-%m")
-        print(f"  → Descargando actividad de {ym} (puede tardar por rate limit)…")
-        deals = bitrix.fetch_activity_for_month(ym)
-        _print(OK, f"Deals con actividad en {ym}: {len(deals)}")
-        df = bitrix.deals_to_dataframe(deals, year_month=ym)
-        _print(OK, f"Deals filtrados (TYPE_ID=SALE): {len(df)}")
-        if len(df):
-            from collections import Counter
-
-            etapas = Counter(df["Etapa"]).most_common(6)
-            print(f"  Etapas: {etapas}")
-            motivos = Counter(m for m in df["Motivo de baja"] if m).most_common(5)
-            print(f"  Motivos de baja (top 5): {motivos}")
-            print(f"  Sin teléfono: {(df['_phone_sig'] == '').sum()}/{len(df)}")
-    except Exception as e:
-        _print(FAIL, "Descarga/normalización de deals", str(e))
-        traceback.print_exc()
-        failed += 1
+    # 5) Export de Bitrix (opcional): python verify_setup.py export.csv
+    if len(sys.argv) > 1:
+        print("\n[5] Export de Bitrix24")
+        try:
+            raw_df = bitrix.read_export(Path(sys.argv[1]).read_bytes())
+            for w in bitrix.export_warnings(raw_df):
+                _print(WARN, w)
+            deals = bitrix.normalize_export(raw_df)
+            months = bitrix.activity_months(deals)
+            _print(OK, f"Negocios de venta de máquinas: {len(deals)} de {len(raw_df)} filas")
+            if months:
+                _print(OK, f"Meses con actividad: {months[0]} a {months[-1]} ({len(months)})")
+            print(f"  Etapas: {deals['Etapa'].value_counts().to_dict()}")
+            print(f"  Sin teléfono: {(deals['_phone_sig'] == '').sum()}/{len(deals)}")
+        except Exception as e:
+            _print(FAIL, "Lectura del export", str(e))
+            traceback.print_exc()
+            failed += 1
 
     print("\n" + "=" * 60)
     if failed == 0:

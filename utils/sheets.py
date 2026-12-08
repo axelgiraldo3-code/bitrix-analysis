@@ -8,6 +8,7 @@ Convenciones:
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -324,6 +325,49 @@ def write_month_dataframe(year_month: str, kind: str, df: pd.DataFrame) -> None:
     _invalidate_month_cache()
 
 
+_BITRIX_TAB = re.compile(r"^(\d{4}-\d{2})_Bitrix$")
+
+
+def write_bitrix_months(tabs: dict[str, pd.DataFrame]) -> list[str]:
+    """Reescribe las pestañas ``YYYY-MM_Bitrix`` de ``tabs`` en 3 pedidos (lista
+    de pestañas, tamaños y valores), no ~3 por mes: una importación escribe
+    todos los meses de una vez sin pasar la cuota de Sheets. Las pestañas
+    Bitrix que ya existían y no están en ``tabs`` quedan sólo con la cabecera
+    (ningún negocio tuvo actividad ese mes). Devuelve los meses escritos."""
+    sh = _open_dest()
+    existing = {ws.title: ws for ws in _with_retry(sh.worksheets)}
+    tabs = dict(tabs)
+    for title in existing:
+        m = _BITRIX_TAB.match(title)
+        if m and m.group(1) not in tabs:
+            tabs[m.group(1)] = pd.DataFrame(columns=BITRIX_HEADERS)
+    requests, data = [], []
+    for ym in sorted(tabs):
+        title = _month_tab_name(ym, "Bitrix")
+        out = tabs[ym].reindex(columns=BITRIX_HEADERS).fillna("").astype(str)
+        # El tamaño exacto también borra las filas que sobraban de antes
+        grid = {"rowCount": max(len(out) + 1, 2), "columnCount": len(BITRIX_HEADERS)}
+        if title in existing:
+            requests.append(
+                {
+                    "updateSheetProperties": {
+                        "properties": {"sheetId": existing[title].id, "gridProperties": grid},
+                        "fields": "gridProperties(rowCount,columnCount)",
+                    }
+                }
+            )
+        else:
+            requests.append({"addSheet": {"properties": {"title": title, "gridProperties": grid}}})
+        data.append({"range": f"'{title}'!A1", "values": [BITRIX_HEADERS] + out.values.tolist()})
+    if not data:
+        return []
+    sh.batch_update({"requests": requests})
+    # RAW: no interpreta el '+' de los números como inicio de fórmula
+    sh.values_batch_update({"valueInputOption": "RAW", "data": data})
+    _invalidate_month_cache()
+    return sorted(tabs)
+
+
 def _col_letter(n: int) -> str:
     s = ""
     while n:
@@ -593,30 +637,22 @@ def _set_meta(key: str, value: str) -> None:
         pass
 
 
-@st.cache_data(ttl=60, show_spinner=False)
-def get_last_bitrix_sync(year_month: str) -> datetime | None:
-    """Devuelve datetime del último sync exitoso desde la API para ese mes.
+_BITRIX_IMPORT_META = "bitrix_import"
 
-    Cacheado 60s: en la práctica sólo cambia cuando se sincroniza desde la API,
-    y en ese caso invalidamos manualmente. Evita golpear Sheets en cada rerun
-    del Tab 1 (selectbox, clicks, guardado)."""
-    raw = _get_meta(f"bitrix_sync:{year_month}")
-    if not raw:
-        return None
+
+def get_last_bitrix_import() -> datetime | None:
+    """Fecha de la última importación del export de Bitrix (None si nunca se
+    importó). Sale de ``_meta``, leída una vez cada 60 s."""
+    raw = _get_meta(_BITRIX_IMPORT_META)
     try:
-        return datetime.fromisoformat(raw)
+        return datetime.fromisoformat(raw) if raw else None
     except ValueError:
         return None
 
 
-def set_last_bitrix_sync(year_month: str, ts: datetime | None = None) -> None:
+def set_last_bitrix_import(ts: datetime | None = None) -> None:
     ts = ts or datetime.now()
-    _set_meta(f"bitrix_sync:{year_month}", ts.isoformat(timespec="seconds"))
-    # Invalidar la caché del lector para que el sidebar refleje el nuevo sync.
-    try:
-        get_last_bitrix_sync.clear()
-    except Exception:
-        pass
+    _set_meta(_BITRIX_IMPORT_META, ts.isoformat(timespec="seconds"))
 
 
 # ---------------------------------------------------------------------------

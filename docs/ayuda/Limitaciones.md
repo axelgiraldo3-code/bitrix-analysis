@@ -11,7 +11,7 @@
 
 - Consultas y negocios se relacionan sólo por número de teléfono. Si el negocio no tiene teléfono o tiene uno distinto al de WhatsApp, la consulta no se reconoce.
 - Sólo se consideran los negocios de venta de máquinas.
-- Los teléfonos de Bitrix24 se actualizan cada {{dias_telefonos}} días, por lo que un negocio recién creado puede tardar en reconocerse.
+- Los teléfonos de Bitrix24 se actualizan al importar el export, por lo que un negocio creado después de la última importación todavía no se reconoce.
 
 ## Negocios
 
@@ -21,7 +21,7 @@
 - El tipo de máquina depende del nombre del negocio. Un negocio llamado "Cotización Pérez" queda como "Otro / Sin clasificar". Ver [[Tipos de máquina]].
 - Un negocio perdido sin motivo cargado no aparece en el gráfico de motivos de baja, y uno sin fuente se cuenta como "Sin fuente".
 - No se puede ver cuántos negocios antiguos siguen abiertos sin movimiento.
-- Entre actualizaciones, la información de Bitrix24 puede tener algunos días de atraso. Ver [[Actualización de los datos]].
+- La información de Bitrix24 es la de la última importación: lo que cambió después no se ve hasta importar un export nuevo. Ver [[Actualización de los datos]].
 
 ## Mes en curso
 

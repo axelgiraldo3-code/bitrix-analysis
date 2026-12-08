@@ -44,13 +44,10 @@ def _year_input(container, key: str, today) -> int:
     )
 
 
-def period_filter(months: list[str], *, reload_button: bool = False) -> periods.Period | None:
+def period_filter(months: list[str]) -> periods.Period | None:
     """Selector de período en la barra lateral, compartido por Reporte,
     Negocios y Análisis: las mismas keys en las tres páginas, así el período
-    se conserva al cambiar de página. ``None`` si el rango no es válido.
-
-    ``reload_button``: "Recargar período desde API" (páginas que leen Bitrix
-    por período; deja el pedido en ``_force_period``)."""
+    se conserva al cambiar de página. ``None`` si el rango no es válido."""
     today = datetime.now().date()
     sb = st.sidebar
     kind = sb.selectbox("Período", periods.KINDS, key="periodo_tipo", persist_state="session")
@@ -96,15 +93,6 @@ def period_filter(months: list[str], *, reload_button: bool = False) -> periods.
         if start > end:
             sb.error("'Desde' no puede ser posterior a 'Hasta'.")
             return None
-    if reload_button and sb.button(
-        "Recargar período desde API",
-        help="Fuerza traer todos los meses del período desde Bitrix24 "
-        "(ignora snapshots). Puede tardar si el período es largo.",
-        key="periodo_recargar",
-        width="stretch",
-    ):
-        st.session_state["_force_period"] = True
-        st.rerun()
     return periods.Period(kind, start, end)
 
 
