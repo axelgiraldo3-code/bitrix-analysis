@@ -22,6 +22,20 @@ Aplicación Streamlit para analizar los reportes del bot de WhatsApp
    ```
    streamlit run app.py
    ```
+5. Importar los negocios: en Bitrix24, CRM › Negociaciones (pipeline Venta de
+   máquinas, vista de lista sin filtros) › Exportar a CSV con todos los campos,
+   y subir el archivo con "Importar export de Bitrix" en la barra lateral, sin
+   abrirlo antes en Excel.
+
+## Bitrix24
+
+La API REST de Bitrix24 quedó fuera del plan que paga Cotear: los negocios se
+cargan desde el export CSV de negociaciones. Cada importación regenera la
+pestaña `YYYY-MM_Bitrix` de todos los meses con actividad (negocios creados o
+con cambio de etapa ese mes, con su estado actual) y el índice
+`_bitrix_telefonos`, en pocos pedidos a Sheets. Sólo se toman los negocios del
+pipeline Venta de máquinas con tipo "Ventas de maquinas". Para revisar un
+export sin importarlo: `python verify_setup.py export.csv`.
 
 ## Estructura
 
@@ -41,7 +55,7 @@ utils/
   charts.py                 Opciones de ECharts (torta, barras, columnas apiladas)
   kpis.py                   Variación de KPIs contra el período anterior
   sheets.py                 gspread I/O (fuente, pestañas mensuales, índice de teléfonos)
-  bitrix.py                 Cliente REST Bitrix24 (batch, rate limit) + normalización de deals
+  bitrix.py                 Lectura del export CSV de Bitrix24: actividad por mes e índice de teléfonos
   phone_ar.py               Formato '+54 9 <area> <local>', provincia y localidad (ENACOM) por código de área
   geo.py                    Conteo por provincia y localidad, mapa de provincias y de burbujas por localidad
   cache.py                  Limpieza, unificación mensual, reglas automáticas, áreas
@@ -55,7 +69,7 @@ data/
   localidades_ar.json           Código de área → localidad cabecera y centroide (ENACOM + Georef)
   departamentos_ar.geojson      Departamentos y partidos (IGN vía Georef) para el detalle por provincia
   provincias_argentina.geojson  Contornos de provincias para el mapa (CABA dentro de Buenos Aires)
-scripts/                    Diagnóstico de Bitrix y creación del libro destino
+scripts/                    Creación del libro destino y generación de los datos geográficos
 tests/                      Pruebas de funciones puras (pytest)
 .streamlit/
   config.toml               Tema visual claro (fondo gris, tarjetas blancas, azul #01498E)
@@ -122,7 +136,7 @@ Se aplican al cargar los reportes del mes:
 - Número extranjero → `SIN INTERES`.
 - Teléfono presente en algún negocio de venta de Bitrix → `DERIVADO A BITRIX`,
   y el nombre se reemplaza por el de Bitrix. El cruce usa el índice
-  `_bitrix_telefonos` (todos los negocios, refresco semanal) más los negocios
+  `_bitrix_telefonos` (todos los negocios, se regenera al importar) más los negocios
   del mes.
 - `Tipo de contacto = SI_RESUMEN_G2` → `DERIVADO A TÉCNICA`.
 - Resto → `SIN CLASIFICAR` (placeholder: no se guarda en Sheets, así una

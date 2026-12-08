@@ -22,4 +22,4 @@ La selección se mantiene al pasar de una página a otra.
 ## Pie de la barra lateral
 
 - Cambios pendientes: clasificaciones guardadas que todavía no se registraron. Ver [[Clasificación manual]].
-- Datos: fecha de la última actualización de Bitrix24 y botones para actualizar la información. Ver [[Actualización de los datos]].
+- Datos: fecha de la última importación de Bitrix24, el botón para importar el export y "Limpiar caché". Ver [[Actualización de los datos]].
