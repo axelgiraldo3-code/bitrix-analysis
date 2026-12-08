@@ -71,7 +71,9 @@ def test_weekday_counts_between():
     from utils.trends import weekday_counts_between
 
     dts = pd.Series(
-        pd.to_datetime(["2026-09-28 10:00", "2026-10-05 09:00", "2026-10-06 11:00", "2026-11-02 08:00"])
+        pd.to_datetime(
+            ["2026-09-28 10:00", "2026-10-05 09:00", "2026-10-06 11:00", "2026-11-02 08:00"]
+        )
     )
     # Lunes 28-09 al sábado 10-10: dos lunes y un martes con consultas; el 02-11 queda afuera
     totals, n_days = weekday_counts_between(dts, date(2026, 9, 28), date(2026, 10, 10))
@@ -242,33 +244,8 @@ def test_bitrix_period_quota_is_a_warning(monkeypatch):
     def boom(*a, **kw):
         raise _quota_error()
 
-    monkeypatch.setattr(sheets, "get_last_bitrix_sync", boom)
+    monkeypatch.setattr(sheets, "read_months_batch", boom)
     monkeypatch.setattr(data.st, "session_state", {})
     df, sources, warns = data.load_bitrix_period(("2026-01", "2026-02", "2026-03"))
     assert df.empty and set(sources.values()) == {"error"}
     assert warns == [data.SHEETS_QUOTA_WARNING]
-
-
-@pytest.mark.parametrize(
-    "ym, days",
-    [
-        ("2026-10", 7),
-        ("2026-09", 7),
-        ("2026-08", 30),
-        ("2025-12", 30),
-    ],
-)
-def test_snapshot_ttl_by_age(ym, days):
-    from datetime import datetime
-
-    from utils import data
-
-    assert data.snapshot_ttl_days(ym, today=datetime(2026, 10, 25)) == days
-
-
-def test_snapshot_ttl_previous_month_across_year():
-    from datetime import datetime
-
-    from utils import data
-
-    assert data.snapshot_ttl_days("2025-12", today=datetime(2026, 1, 5)) == 7

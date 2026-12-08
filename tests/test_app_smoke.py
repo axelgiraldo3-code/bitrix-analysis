@@ -1,7 +1,8 @@
 """Prueba de humo: cada página abre sin excepciones con datos sintéticos.
 
-Las lecturas y escrituras de Google Sheets y Bitrix se reemplazan por datos
-falsos en memoria (sin red ni datos reales). No revisa el aspecto visual:
+Las lecturas y escrituras de Google Sheets (bot, pestañas de Bitrix e índice
+de teléfonos) se reemplazan por datos falsos en memoria (sin red ni datos
+reales). No revisa el aspecto visual:
 sólo detecta errores de ejecución antes de abrir la app.
 """
 
@@ -13,7 +14,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
-from utils import bitrix, pending, periods, sheets
+from utils import pending, periods, sheets
 
 _NOW = datetime.now()
 _YM = _NOW.strftime("%Y-%m")
@@ -165,10 +166,6 @@ def _month_tab(ym: str, kind: str) -> pd.DataFrame:
     return pd.DataFrame(columns=sheets.BOT_HEADERS)
 
 
-def _no_api(*_a, **_k):
-    raise AssertionError("la prueba de humo no debe llamar a la API de Bitrix")
-
-
 @pytest.fixture
 def fake_io(monkeypatch, tmp_path):
     monkeypatch.setattr(pending, "PENDING_FILE", tmp_path / "pending_changes.json")
@@ -177,7 +174,7 @@ def fake_io(monkeypatch, tmp_path):
     monkeypatch.setattr(
         sheets, "read_months_batch", lambda yms, kind: {ym: _month_tab(ym, kind) for ym in yms}
     )
-    monkeypatch.setattr(sheets, "get_last_bitrix_sync", lambda ym: datetime.now())
+    monkeypatch.setattr(sheets, "get_last_bitrix_import", lambda: datetime.now())
     index = _bitrix_month(_YM)
     index["_phone_sig"] = index["Telefono"].str.replace(r"\D", "", regex=True).str[-10:]
     index["Negocio"] = index["Nombre negocio"]
@@ -188,13 +185,12 @@ def fake_io(monkeypatch, tmp_path):
     for name in (
         "sync_month_bot",
         "write_month_dataframe",
-        "set_last_bitrix_sync",
+        "write_bitrix_months",
+        "set_last_bitrix_import",
         "write_phone_index",
         "batch_upsert_bot_rows",
     ):
         monkeypatch.setattr(sheets, name, lambda *a, **k: None)
-    for name in ("fetch_activity_for_month", "fetch_phone_index"):
-        monkeypatch.setattr(bitrix, name, _no_api)
 
 
 @pytest.mark.parametrize("url_path", ["reporte", "negocios", "clasificacion", "analisis", "ayuda"])
@@ -205,6 +201,14 @@ def test_page_runs(fake_io, url_path):
     at.run()
     assert not at.exception, [e.value for e in at.exception]
     assert not [w.value for w in at.warning if "prueba de humo" in w.value]
+
+
+def test_import_dialog_opens(fake_io):
+    """El botón "Importar export de Bitrix" abre el diálogo sin errores."""
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.run()
+    next(b for b in at.button if b.label == "Importar export de Bitrix").click().run()
+    assert not at.exception, [e.value for e in at.exception]
 
 
 @pytest.mark.parametrize("url_path", ["reporte", "negocios", "analisis"])

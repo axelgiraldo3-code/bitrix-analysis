@@ -25,9 +25,7 @@ def values() -> dict[str, object]:
         "meses_tendencia": data.TREND_MONTHS,
         "hora_inicio": reporte.DAY_START_HOUR,
         "tipos_maquina": negocios.TOP_MACHINES,
-        "dias_bitrix": data.BITRIX_SNAPSHOT_TTL_DAYS,
-        "dias_bitrix_viejos": data.BITRIX_SNAPSHOT_TTL_OLD_DAYS,
-        "dias_telefonos": data.PHONE_INDEX_TTL_DAYS,
+        "dias_bitrix": data.BITRIX_IMPORT_STALE_DAYS,
         "tabla_maquinas": machinery.examples_table(),
     }
 
