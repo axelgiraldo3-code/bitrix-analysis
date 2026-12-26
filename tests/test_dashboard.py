@@ -168,6 +168,11 @@ def test_svg_safe_fonts_without_quotes():
     assert "fontFamily" not in opts[0]["xAxis"]["axisLabel"]  # no modifica el original
 
 
+def test_donut_labels_without_border():
+    opt = charts.donut(["A", "B"], [1, 2], ["#01498E", "#ffe5a0"], "f")
+    assert [d["label"]["textBorderWidth"] for d in opt["series"][0]["data"]] == [0, 0]
+
+
 def test_labels_readable_on_their_color():
     from utils.branding import BITRIX_STAGE_COLORS, CLASSIFICATION_COLORS
 

@@ -263,7 +263,8 @@ def donut(
                 "name": str(n),
                 "value": float(v),
                 "itemStyle": {"color": c},
-                "label": {"color": label_color(c), "formatter": pct},
+                # Sin borde: ECharts le pone uno blanco a la etiqueta y el % no se lee
+                "label": {"color": label_color(c), "formatter": pct, "textBorderWidth": 0},
                 "tooltip": {"formatter": f"{html.escape(str(n))}<br/>{_num(v)} ({pct})"},
             }
         )
