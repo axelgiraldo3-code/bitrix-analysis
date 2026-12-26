@@ -14,7 +14,7 @@ import pytest
 from streamlit.testing.v1 import AppTest
 from streamlit.util import calc_hash
 
-from utils import pending, periods, sheets
+from utils import data, pending, periods, sheets
 
 _NOW = datetime.now()
 _YM = _NOW.strftime("%Y-%m")
@@ -193,7 +193,9 @@ def fake_io(monkeypatch, tmp_path):
         monkeypatch.setattr(sheets, name, lambda *a, **k: None)
 
 
-@pytest.mark.parametrize("url_path", ["reporte", "negocios", "clasificacion", "analisis", "ayuda"])
+@pytest.mark.parametrize(
+    "url_path", ["dashboard", "reporte", "negocios", "clasificacion", "analisis", "ayuda"]
+)
 def test_page_runs(fake_io, url_path):
     at = AppTest.from_file("../app.py", default_timeout=30)
     at.run()
@@ -211,11 +213,11 @@ def test_import_dialog_opens(fake_io):
     assert not at.exception, [e.value for e in at.exception]
 
 
-@pytest.mark.parametrize("url_path", ["reporte", "negocios", "analisis"])
+@pytest.mark.parametrize("url_path", ["dashboard", "reporte", "negocios", "analisis"])
 @pytest.mark.parametrize("kind", ["Trimestre", "Año", "Rango personalizado"])
 def test_page_runs_with_period(fake_io, url_path, kind):
-    """Las tres páginas con filtro de período abren con períodos de varios
-    meses (elegido en Reporte, la página por defecto, y conservado al cambiar)."""
+    """Las páginas con filtro de período abren con períodos de varios meses
+    (elegido en el Dashboard, la página de inicio, y conservado al cambiar)."""
     at = AppTest.from_file("../app.py", default_timeout=30)
     at.run()
     at.session_state["periodo_tipo"] = kind
@@ -242,14 +244,14 @@ def test_page_runs_with_period(fake_io, url_path, kind):
 
 
 def test_period_kept_between_pages(fake_io):
-    """El período elegido en una página es el mismo en las otras dos."""
+    """El período elegido en una página es el mismo en las demás."""
     at = AppTest.from_file("../app.py", default_timeout=30)
     at.run()
     at._page_hash = calc_hash("reporte")
     at.session_state["periodo_tipo"] = "Semestre"
     at.run()
     sem = f"S{1 if _NOW.month <= 6 else 2} {_NOW.year}"
-    for url_path in ("negocios", "analisis"):
+    for url_path in ("negocios", "analisis", "dashboard"):
         at._page_hash = calc_hash(url_path)
         at.run()
         at.run()  # ver test_page_runs_with_period
@@ -275,3 +277,84 @@ def test_province_detail(fake_io, url_path, key):
     back.click().run()
     assert not at.exception, [e.value for e in at.exception]
     assert f"prov_{key}" not in at.session_state
+
+
+# --- Dashboard ------------------------------------------------------------------
+def _open(url_path: str | None = None, kind: str = "Mes") -> AppTest:
+    """App abierta en una página (la de inicio si es None) con un período."""
+    at = AppTest.from_file("../app.py", default_timeout=30)
+    at.run()
+    if kind != "Mes":
+        at.session_state["periodo_tipo"] = kind
+        if kind == "Rango personalizado":
+            at.session_state["periodo_desde"] = (_NOW - timedelta(days=40)).date()
+            at.session_state["periodo_hasta"] = _NOW.date()
+        at.run()
+    if url_path:
+        at._page_hash = calc_hash(url_path)
+        at.run()
+        at.run()  # ver test_page_runs_with_period
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _metrics(at: AppTest) -> dict[str, tuple[str, str]]:
+    return {m.label: (m.value, m.delta) for m in at.metric}
+
+
+def test_dashboard_is_the_home_page(fake_io):
+    at = _open()
+    assert any("ct-compact" in m.value and "Dashboard" in m.value for m in at.markdown)
+    assert [m.label for m in at.metric] == [
+        "Consultas",
+        "Sin interés real",
+        "Negocios",
+        "En curso",
+        "Cerrados",
+        "Ganados",
+    ]
+
+
+@pytest.mark.parametrize("kind", ["Mes", "Trimestre", "Año", "Rango personalizado"])
+def test_dashboard_kpis_match_other_pages(fake_io, kind):
+    dash = _metrics(_open("dashboard", kind))
+    bot, deals = _metrics(_open("reporte", kind)), _metrics(_open("negocios", kind))
+    total = next(v for k, v in bot.items() if k.startswith("Consultas del"))
+    assert dash == {
+        "Consultas": total,
+        "Sin interés real": bot["Sin interés real"],
+        "Negocios": deals["Negocios del período"],
+        "En curso": deals["En curso"],
+        "Cerrados": deals["Negocios cerrados"],
+        "Ganados": deals["Ganados"],
+    }
+
+
+def test_dashboard_without_bitrix(fake_io, monkeypatch):
+    """Sin negocios importados sólo quedan sin datos los bloques de Bitrix."""
+    empty = pd.DataFrame(columns=sheets.BITRIX_HEADERS)
+    tab = lambda ym, kind: empty if kind == "Bitrix" else _month_tab(ym, kind)  # noqa: E731
+    monkeypatch.setattr(sheets, "read_month_dataframe", tab)
+    monkeypatch.setattr(
+        sheets, "read_months_batch", lambda yms, kind: {ym: tab(ym, kind) for ym in yms}
+    )
+    at = _open()
+    m = _metrics(at)
+    assert m["Consultas"][0] == "4" and m["Negocios"][0] == m["Ganados"][0] == "—"
+    assert sum("Sin datos" in x.value for x in at.markdown) == 3
+
+
+@pytest.mark.parametrize(
+    "broken, blocks", [("deals_with_previous", 3), ("period_with_previous", 2)]
+)
+def test_dashboard_survives_a_failed_read(fake_io, monkeypatch, broken, blocks):
+    """Si falla una de las dos lecturas, la otra mitad se muestra igual."""
+
+    def boom(*a, **k):
+        raise RuntimeError("sin conexión")
+
+    monkeypatch.setattr(data, broken, boom)
+    at = _open()
+    assert sum("Sin datos" in x.value for x in at.markdown) == blocks
+    assert any("sin conexión" in w.value for w in at.warning)
+    assert [v for v, _ in _metrics(at).values()].count("—") == (4 if blocks == 3 else 2)

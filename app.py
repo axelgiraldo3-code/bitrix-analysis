@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from utils import cache, data, pending, sheets, ui
-from views import analisis, ayuda, clasificacion, negocios, reporte
+from views import analisis, ayuda, clasificacion, dashboard, negocios, reporte
 
 st.set_page_config(
     page_title="COTEAR · Informe de Actividad Comercial",
@@ -52,11 +52,17 @@ if _recovered:
 page = st.navigation(
     [
         st.Page(
+            dashboard.render,
+            title="Dashboard",
+            icon=":material/space_dashboard:",
+            url_path="dashboard",
+            default=True,
+        ),
+        st.Page(
             reporte.render,
             title="Reporte de consultas",
             icon=":material/insights:",
             url_path="reporte",
-            default=True,
         ),
         st.Page(
             negocios.render,

@@ -13,7 +13,7 @@ import time
 import pandas as pd
 import streamlit as st
 
-from . import bitrix, cache, pending, periods, sheets
+from . import bitrix, cache, metrics, pending, periods, sheets, trends
 from .machinery import classify_machinery
 from .phone_ar import locality_of, province_of, significant_ar
 
@@ -440,3 +440,47 @@ def deals_created_between(start, end) -> tuple[pd.DataFrame, dict[str, str], lis
     if "Etapa anterior" not in b.columns:
         b["Etapa anterior"] = ""
     return b, sources, warns
+
+
+def deals_with_previous(kind: str, start, end, p_start, p_end):
+    """(negocios del período, del período anterior o None, KPIs por mes para
+    la tendencia o None, sus meses o None, orígenes de lectura, avisos).
+
+    En "Mes" se leen los últimos 6 meses de una vez: el anterior y la
+    tendencia salen de ahí. En los demás períodos no hay mini línea (la
+    evolución se ve en la tarjeta "Mes a mes")."""
+    b, sources, warns = deals_created_between(start, end)
+    if kind != "Mes":
+        prev_b, prev_sources, prev_warns = deals_created_between(p_start, p_end)
+        prev_ok = any(src != "error" for src in prev_sources.values())
+        return (
+            metrics.canonicalize_deals(b),
+            metrics.canonicalize_deals(prev_b) if prev_ok else None,
+            None,
+            None,
+            sources,
+            warns + prev_warns,
+        )
+
+    ym = f"{start.year:04d}-{start.month:02d}"
+    months = [periods.shift_months(ym, -i) for i in range(TREND_MONTHS - 1, -1, -1)]
+    h_start = periods.month_bounds(months[0])[0]
+    hist, h_sources, h_warns = deals_created_between(h_start, end)
+    hist = metrics.canonicalize_deals(hist)
+    by_m = {
+        m: (hist[hist["_cre_dt"].map(trends.month_key) == m] if not hist.empty else hist)
+        for m in months
+    }
+    # Un mes sin lectura posible no tiene datos (no "0 negocios")
+    monthly = [metrics.deal_stats(by_m[m]) if h_sources.get(m) != "error" else None for m in months]
+    prev_ym = months[-2]
+    prev_b = by_m[prev_ym] if h_sources.get(prev_ym) != "error" else None
+    trend = [m if m is not None else metrics.deal_stats(None) for m in monthly]
+    return (
+        metrics.canonicalize_deals(b),
+        prev_b,
+        trend,
+        months,
+        {**h_sources, **sources},
+        warns + [w for w in h_warns if w not in warns],
+    )

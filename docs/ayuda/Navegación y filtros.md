@@ -4,6 +4,7 @@ La aplicación reúne dos fuentes que normalmente se revisan por separado: las c
 
 Las páginas están en el menú de la barra lateral:
 
+- [[Dashboard]]: página de inicio, con los indicadores y gráficos principales de consultas y negocios.
 - [[Reporte de consultas]]: cantidad de consultas del período, su calidad, de qué provincias llegan y en qué días y horarios.
 - [[Negocios Bitrix24]]: negocios de venta de máquinas creados en un período y su situación actual.
 - [[Clasificación manual]]: revisión de cada consulta para asignarle una clasificación.
@@ -14,7 +15,7 @@ Las páginas están en el menú de la barra lateral:
 
 Los filtros aparecen en la barra lateral, debajo del menú.
 
-- Período: lo comparten Reporte de consultas, Negocios Bitrix24 y Análisis preliminar. Permite elegir un mes, un trimestre (T1 a T4), un semestre (S1 de enero a junio, S2 de julio a diciembre), un año o un rango de fechas. Al elegir un período en una de ellas, las otras muestran el mismo.
+- Período: lo comparten Dashboard, Reporte de consultas, Negocios Bitrix24 y Análisis preliminar. Permite elegir un mes, un trimestre (T1 a T4), un semestre (S1 de enero a junio, S2 de julio a diciembre), un año o un rango de fechas. Al elegir un período en una de ellas, las otras muestran el mismo.
 - Mes: Clasificación manual trabaja siempre sobre un mes, el mismo que se elige en Período cuando está en "Mes".
 
 La selección se mantiene al pasar de una página a otra.

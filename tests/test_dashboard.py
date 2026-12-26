@@ -168,6 +168,11 @@ def test_svg_safe_fonts_without_quotes():
     assert "fontFamily" not in opts[0]["xAxis"]["axisLabel"]  # no modifica el original
 
 
+def test_donut_labels_without_border():
+    opt = charts.donut(["A", "B"], [1, 2], ["#01498E", "#ffe5a0"], "f")
+    assert [d["label"]["textBorderWidth"] for d in opt["series"][0]["data"]] == [0, 0]
+
+
 def test_labels_readable_on_their_color():
     from utils.branding import BITRIX_STAGE_COLORS, CLASSIFICATION_COLORS
 
@@ -192,6 +197,41 @@ def test_stacked_bars_no_white_border_and_hide_thin_labels():
 def test_hbar_orders_largest_on_top():
     opt = charts.hbar(["Grande", "Chico"], [9, 1], "#01498E", "f")
     assert opt["yAxis"]["data"] == ["Chico", "Grande"]  # ECharts dibuja de abajo hacia arriba
+
+
+def test_hbar_percent_over_given_total():
+    labels = lambda opt: [d["label"]["formatter"] for d in opt["series"][0]["data"]]  # noqa: E731
+    assert labels(charts.hbar(["A", "B"], [3, 1], "#01498E", "f")) == ["25,0 %", "75,0 %"]
+    assert labels(charts.hbar(["A", "B"], [3, 1], "#01498E", "f", total=10)) == ["10,0 %", "30,0 %"]
+
+
+def test_timeseries_missing_value_is_a_gap():
+    opt = charts.timeseries(["a", "b", "c"], [("N", [1, None, 0], "#01498E")], "f")
+    assert opt["series"][0]["data"] == [1.0, "-", 0.0]
+    json.dumps(opt)
+
+
+# --- página Dashboard ---------------------------------------------------------
+def test_dashboard_monthly_totals():
+    from views.dashboard import monthly_totals
+
+    dic = periods.Period("Mes", date(2026, 12, 1), date(2026, 12, 31))
+    bot = {"trend": {"total": [None, None, None, 5, 6, 7]}}
+    deals = {"trend": {"n": [0, 1, 2, 3, 0, 5]}, "unread": {"2026-11"}}
+    months, n_bot, n_deals = monthly_totals(bot, deals, dic, ["2026-12", "2026-11", "2026-10"])
+    assert months[0] == "2026-07" and months[-1] == "2026-12"
+    assert n_bot == [None, None, None, 5, 6, 7]
+    assert n_deals == [0, 1, 2, 3, None, 5]  # noviembre no se pudo leer: hueco, no 0
+
+    t1 = periods.Period("Trimestre", date(2026, 1, 1), date(2026, 3, 31))
+    bot = {"df": pd.DataFrame({"_dt": pd.to_datetime(["2026-02-03", "2026-03-04", "2026-03-05"])})}
+    deals = {"df": pd.DataFrame({"_cre_dt": pd.to_datetime(["2026-01-10"])}), "unread": set()}
+    assert monthly_totals(bot, deals, t1, ["2026-03", "2026-02"]) == (
+        ["2026-01", "2026-02", "2026-03"],
+        [None, 1, 2],
+        [1, 0, 0],
+    )
+    assert monthly_totals(None, None, t1, []) == (t1.months, [None] * 3, [None] * 3)
 
 
 # --- cuota de Google Sheets y caché por antigüedad ----------------------------

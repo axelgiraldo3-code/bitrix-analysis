@@ -263,7 +263,8 @@ def donut(
                 "name": str(n),
                 "value": float(v),
                 "itemStyle": {"color": c},
-                "label": {"color": label_color(c), "formatter": pct},
+                # Sin borde: ECharts le pone uno blanco a la etiqueta y el % no se lee
+                "label": {"color": label_color(c), "formatter": pct, "textBorderWidth": 0},
                 "tooltip": {"formatter": f"{html.escape(str(n))}<br/>{_num(v)} ({pct})"},
             }
         )
@@ -315,13 +316,15 @@ def hbar(
     *,
     unit: str = "",
     label_width: int = 150,
+    total: float | None = None,
 ) -> dict:
     """Barras horizontales ordenadas de mayor (arriba) a menor. Etiqueta: %
-    sobre el total; tooltip: cantidad y %."""
+    sobre el total; tooltip: cantidad y %. ``total``: base del % cuando sólo se
+    dibujan las principales (si falta, la suma de las barras)."""
     if isinstance(colors, str):
         colors = [colors] * len(names)
     rows = list(zip(names, values, colors))[::-1]  # ECharts dibuja de abajo hacia arriba
-    total = float(sum(values)) or 1.0
+    total = float(total or sum(values)) or 1.0
     data = []
     for n, v, c in rows:
         pct = pct_label(float(v) / total * 100)
@@ -452,7 +455,8 @@ def timeseries(
     width: int = 900,
 ) -> dict:
     """Evolución en el tiempo: líneas o columnas agrupadas (no apiladas).
-    ``series`` = [(nombre, valores, color), ...]."""
+    ``series`` = [(nombre, valores, color), ...]. Un valor ``None`` (sin datos)
+    queda como hueco."""
     out = []
     for name, values, color in series:
         item: dict = {
@@ -460,7 +464,7 @@ def timeseries(
             "type": "bar" if kind == "bar" else "line",
             "itemStyle": {"color": color},
             "emphasis": {"focus": "series"},
-            "data": [float(v) for v in values],
+            "data": ["-" if v is None else float(v) for v in values],
         }
         if kind == "bar":
             item.update(

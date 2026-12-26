@@ -6,12 +6,11 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from utils import cache, charts, data, geo, kpis, periods, trends, ui
+from utils import cache, charts, data, geo, kpis, metrics, periods, trends, ui
 from utils.branding import CLASSIFICATION_COLORS, CLASSIFICATION_OPTIONS, COTEAR_BLUE
 from utils.styling import style_bot_table
 from views.common import period_filter, period_vs, zones_card
 
-SIN_INTERES_REAL = ["SIN RESPUESTAS", "SIN INTERES"]
 TYPE_PIE = ":material/donut_large:"
 TYPE_BAR = ":material/align_horizontal_left:"
 TYPE_SOLID = ":material/bar_chart:"
@@ -20,16 +19,9 @@ TIME_H = 340
 DAY_START_HOUR = 6  # el mapa de calor arranca a las 6 h
 
 
-def _class_counts(df: pd.DataFrame) -> pd.DataFrame:
-    counts = df["Clasificacion interna"].astype(str).value_counts().reset_index()
-    counts.columns = ["Clasificación", "Cantidad"]
-    counts["%"] = (counts["Cantidad"] / counts["Cantidad"].sum() * 100).round(1)
-    return counts
-
-
 @st.fragment
 def _distribucion_card(df: pd.DataFrame, slug: str) -> None:
-    counts = _class_counts(df)
+    counts = metrics.class_counts(df)
     colors = [CLASSIFICATION_COLORS.get(c, "#BDC3C7") for c in counts["Clasificación"]]
     filename = f"clasificaciones_{slug}"
 
@@ -138,37 +130,13 @@ def _area_card(df: pd.DataFrame, slug: str) -> None:
     ui.chart_card("area", "Por área de interés", chart, table, controls=controls)
 
 
-def _pct_sin_interes(d: pd.DataFrame | None):
-    if d is None or d.empty:
-        return None
-    return d["Clasificacion interna"].astype(str).isin(SIN_INTERES_REAL).mean() * 100
-
-
-def _kpi_trends(history: list[tuple[str, pd.DataFrame | None]]) -> dict[str, list]:
-    """Mini líneas de los KPI: un valor por mes (los últimos 6, el último es
-    el actual). Un mes sin reportes queda vacío."""
-    dfs = [d for _, d in history]
-    sin = _pct_sin_interes
-    return {
-        "_months": [m for m, _ in history],
-        "total": [len(d) if d is not None else None for d in dfs],
-        "zona": trends.leader_trend(
-            [d["Zona"] if d is not None else None for d in dfs], geo.NON_PROVINCE_ZONES
-        ),
-        "area": trends.leader_trend(
-            [d["Area"] if d is not None else None for d in dfs], {cache.AREA_NO_IDENTIFICADA}
-        ),
-        "sin": [round(sin(d), 1) if sin(d) is not None else None for d in dfs],
-    }
-
-
 def _kpis(
     df: pd.DataFrame, prev: pd.DataFrame | None, period: periods.Period, trend: dict[str, list]
 ) -> None:
     vs = f"vs. {period.previous.label(short=True)}"
     total = len(df)
     prev_total = len(prev) if prev is not None else None
-    pct_sin_interes = _pct_sin_interes
+    pct_sin_interes = metrics.pct_sin_interes
 
     zona, zona_kw = kpis.category_kwargs(
         df["Zona"],
@@ -304,7 +272,7 @@ def render() -> None:
 
     # Mini línea de los últimos 6 meses sólo en "Mes" (como en Negocios)
     trend = (
-        _kpi_trends(data.bot_history(bot_raw, period.year_month, df, prev))
+        metrics.bot_trends(data.bot_history(bot_raw, period.year_month, df, prev))
         if period.is_month
         else {}
     )
