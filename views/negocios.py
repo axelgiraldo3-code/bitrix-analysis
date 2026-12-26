@@ -7,15 +7,13 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-from utils import campaigns, charts, data, geo, kpis, periods, trends, ui
+from utils import charts, data, geo, kpis, metrics, periods, trends, ui
 from utils.branding import (
     BITRIX_STAGE_COLORS,
     BITRIX_STAGE_ORDER,
     COTEAR_BLUE,
     COTEAR_GRAY,
     NETWORK_COLORS,
-    canonical_motivo,
-    canonical_source,
     motivo_color,
     source_color,
 )
@@ -42,56 +40,8 @@ BOTTOM_H = 380
 
 
 # ---------------------------------------------------------------------------
-# Métricas
+# KPIs
 # ---------------------------------------------------------------------------
-def _stats(b: pd.DataFrame | None) -> dict:
-    """Valores de los KPI de un conjunto de negocios (vacío → ceros/None)."""
-    if b is None or b.empty:
-        return {
-            "n": 0,
-            "en_curso": 0,
-            "cerrados": 0,
-            "ganados": 0,
-            "vida": None,
-            "n_vida": 0,
-            "fuente": pd.Series(dtype=str),
-            "zona": pd.Series(dtype=str),
-            "motivo": pd.Series(dtype=str),
-        }
-    etapas = b["Etapa"].astype(str).str.strip().str.lower()
-    ganado = etapas.str.startswith("cerrado ganado")
-    perdido = etapas.str.startswith("cerrado perdido")
-    cerrado = ganado | perdido
-    vidas = (b.loc[cerrado, "_mov_dt"] - b.loc[cerrado, "_cre_dt"]).dt.days.dropna()
-    vidas = vidas[vidas >= 0]
-    return {
-        "n": len(b),
-        "en_curso": int((~cerrado).sum()),
-        "cerrados": int(cerrado.sum()),
-        "ganados": int(ganado.sum()),
-        "vida": float(vidas.mean()) if not vidas.empty else None,
-        "n_vida": len(vidas),
-        "fuente": b.get("Fuente", pd.Series(dtype=str)),
-        "zona": b["Zona"],
-        "motivo": b.loc[perdido, "Motivo de baja"]
-        if "Motivo de baja" in b
-        else pd.Series(dtype=str),
-    }
-
-
-def _trends(monthly: list[dict] | None, months: list[str] | None = None) -> dict[str, list]:
-    """Mini líneas de los KPI (un valor por mes, el último es el actual)."""
-    if not monthly:
-        return {}
-    out = {k: [m[k] for m in monthly] for k in ("n", "en_curso", "cerrados", "ganados")}
-    out["_months"] = list(months or [])
-    out["vida"] = [round(m["vida"], 1) if m["vida"] is not None else None for m in monthly]
-    out["fuente"] = trends.leader_trend([m["fuente"] for m in monthly])
-    out["zona"] = trends.leader_trend([m["zona"] for m in monthly], geo.NON_PROVINCE_ZONES)
-    out["motivo"] = trends.leader_trend([m["motivo"] for m in monthly])
-    return out
-
-
 def _kpis(cur: dict, prev: dict | None, vs: str, trend: dict[str, list]) -> None:
     def d(key, polarity, **kw):
         return kpis.delta_kwargs(cur[key], prev[key] if prev else None, polarity, vs=vs, **kw)
@@ -357,23 +307,6 @@ def _motivos_card(b: pd.DataFrame, label: str) -> None:
     ui.chart_card("motivos", "Motivos de baja", chart, table, controls=controls)
 
 
-def _canonicalize(df: pd.DataFrame | None) -> pd.DataFrame | None:
-    """Unifica fuentes ("Email" → "Correo") y motivos de baja (sin la
-    explicación entre paréntesis)."""
-    if df is None or df.empty:
-        return df
-    df = df.copy()
-    src = df["Fuente"] if "Fuente" in df else pd.Series("", index=df.index)
-    df["Fuente"] = src.map(canonical_source)
-    if "Motivo de baja" in df:
-        df["Motivo de baja"] = df["Motivo de baja"].map(canonical_motivo)
-    origin = df["Origen"] if "Origen" in df else pd.Series("", index=df.index)
-    df["Origen"] = origin.fillna("").astype(str)
-    df["Red"] = df["Origen"].map(campaigns.ad_network)
-    df["Campaña"] = campaigns.unify_spelling(df["Origen"].map(campaigns.campaign_name))
-    return df
-
-
 @st.fragment
 def _fuentes_card(b: pd.DataFrame, label: str) -> None:
     counts = b["Fuente"].value_counts()
@@ -542,53 +475,6 @@ def _campanas_card(b: pd.DataFrame, label: str) -> None:
 
 
 # ---------------------------------------------------------------------------
-# Carga
-# ---------------------------------------------------------------------------
-def _load(kind: str, start, end, p_start, p_end):
-    """(negocios del período, del período anterior o None, KPIs por mes para
-    la tendencia o None, sus meses o None, orígenes de lectura, avisos).
-
-    En "Mes" se leen los últimos 6 meses de una vez: el anterior y la
-    tendencia salen de ahí. En los demás períodos no hay mini línea (la
-    evolución se ve en la tarjeta "Mes a mes")."""
-    b, sources, warns = data.deals_created_between(start, end)
-    if kind != "Mes":
-        prev_b, prev_sources, prev_warns = data.deals_created_between(p_start, p_end)
-        prev_ok = any(src != "error" for src in prev_sources.values())
-        return (
-            _canonicalize(b),
-            _canonicalize(prev_b) if prev_ok else None,
-            None,
-            None,
-            sources,
-            warns + prev_warns,
-        )
-
-    ym = f"{start.year:04d}-{start.month:02d}"
-    months = [periods.shift_months(ym, -i) for i in range(data.TREND_MONTHS - 1, -1, -1)]
-    h_start = periods.month_bounds(months[0])[0]
-    hist, h_sources, h_warns = data.deals_created_between(h_start, end)
-    hist = _canonicalize(hist)
-    by_m = {
-        m: (hist[hist["_cre_dt"].map(trends.month_key) == m] if not hist.empty else hist)
-        for m in months
-    }
-    # Un mes sin lectura posible no tiene datos (no "0 negocios")
-    monthly = [_stats(by_m[m]) if h_sources.get(m) != "error" else None for m in months]
-    prev_ym = months[-2]
-    prev_b = by_m[prev_ym] if h_sources.get(prev_ym) != "error" else None
-    trend = [m if m is not None else _stats(None) for m in monthly]
-    return (
-        _canonicalize(b),
-        prev_b,
-        trend,
-        months,
-        {**h_sources, **sources},
-        warns + [w for w in h_warns if w not in warns],
-    )
-
-
-# ---------------------------------------------------------------------------
 # Página
 # ---------------------------------------------------------------------------
 def render() -> None:
@@ -608,7 +494,9 @@ def render() -> None:
     )
 
     with st.spinner("Cargando negocios de Bitrix…"):
-        b, prev_b, monthly, trend_months, sources, warns = _load(kind, start, end, p_start, p_end)
+        b, prev_b, monthly, trend_months, sources, warns = data.deals_with_previous(
+            kind, start, end, p_start, p_end
+        )
     for w in warns:
         st.warning(w)
 
@@ -617,10 +505,10 @@ def render() -> None:
         return
 
     _kpis(
-        _stats(b),
-        _stats(prev_b) if prev_b is not None else None,
+        metrics.deal_stats(b),
+        metrics.deal_stats(prev_b) if prev_b is not None else None,
         f"vs. {prev_short}",
-        _trends(monthly, trend_months),
+        metrics.deal_trends(monthly, trend_months),
     )
 
     # Los meses que todavía no empezaron no se dibujan (quedarían en 0)

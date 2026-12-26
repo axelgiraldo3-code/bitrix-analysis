@@ -28,6 +28,7 @@ from . import funnel, geo, periods
 from .branding import BITRIX_STAGE_ORDER, _plain, canonical_motivo, canonical_source
 from .charts import fmt_dec, pct_label
 from .machinery import OTHER as MACHINE_OTHER
+from .metrics import SIN_INTERES_REAL
 from .phone_ar import province_of
 
 # Descripción de cada clasificación, en el orden fijo de la tabla del informe
@@ -44,7 +45,6 @@ CLASS_DESCRIPTIONS = {
 CLASS_ORDER = list(CLASS_DESCRIPTIONS)
 # Consultas con una necesidad compatible derivada a un área interna
 DERIVADAS = ["DERIVADO A BITRIX", "DERIVADO A TÉCNICA", "DERIVADO A RRHH", "VENTA DE REPUESTOS"]
-SIN_INTERES_REAL = ["SIN RESPUESTAS", "SIN INTERES"]
 NO_MOTIVO = "Sin motivo cargado"
 REVISAR = "> [!todo] Revisar\n> "
 # Ancho de los gráficos en la nota (px), igual para todos en Obsidian y el PDF
