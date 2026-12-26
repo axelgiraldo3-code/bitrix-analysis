@@ -123,6 +123,33 @@ def inject_css() -> None:
         text-overflow: clip !important; line-height: 1.3;
       }}
 
+      /* Dashboard: encabezado de un renglón y menos aire arriba, para que
+         entre en una pantalla. Sólo se aplica en la página que lo dibuja. */
+      div[data-testid="stMainBlockContainer"]:has(.ct-compact) {{
+        padding-top: 2.6rem; padding-bottom: 2rem;
+      }}
+      .ct-compact {{
+        font-size: 1.35rem; font-weight: 700; color: var(--ct-text); line-height: 1.3;
+        padding-bottom: .4rem;
+      }}
+      .ct-compact span {{ font-size: .95rem; font-weight: 400; color: var(--ct-muted); }}
+      /* 6 KPI por fila: "SIN INTERÉS REAL" tiene que entrar en una notebook */
+      div[class*="st-key-kpis_dash"] div[data-testid="stColumn"] > div[data-testid="stVerticalBlock"] {{
+        padding-left: .75rem; padding-right: .75rem;
+      }}
+      div[class*="st-key-kpis_dash"] [data-testid="stMetricLabel"] p {{
+        font-size: .7rem; letter-spacing: .02em;
+      }}
+      /* Los 6 gráficos: 3 por fila en monitor, 2 en notebook y 1 en celular */
+      div[class*="st-key-dash_grid"] div[data-testid="stHorizontalBlock"] {{ flex-wrap: wrap; }}
+      div[class*="st-key-dash_grid"] div[data-testid="stColumn"] {{
+        min-width: min(100%, max(400px, 31%));
+      }}
+      .ct-empty {{
+        display: flex; align-items: center; justify-content: center;
+        color: var(--ct-muted); font-size: .9rem;
+      }}
+
       /* Desplegables (datos crudos) como tarjeta */
       div[data-testid="stExpander"] details {{
         background: var(--ct-card); border: 1px solid var(--ct-line);
@@ -210,6 +237,12 @@ def page_header(title: str, subtitle: str = "") -> None:
         st.markdown(f"<div class='ct-subtitle'>{subtitle}</div>", unsafe_allow_html=True)
     if hasattr(st, "space"):
         st.space("small")
+
+
+def compact_header(title: str, detail: str = "") -> None:
+    """Encabezado de un solo renglón (Dashboard): "Título · detalle"."""
+    extra = f" <span>· {detail}</span>" if detail else ""
+    st.markdown(f"<div class='ct-compact'>{title}{extra}</div>", unsafe_allow_html=True)
 
 
 def section(title: str, subtitle: str = "", anchor: str = "") -> None:

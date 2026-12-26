@@ -43,6 +43,7 @@ export sin importarlo: `python verify_setup.py export.csv`.
 app.py                      Punto de entrada: estilos, datos comunes, barra lateral y navegación
 docs/ayuda/                 Notas de la Ayuda (Markdown estilo Obsidian, índice en Ayuda.md)
 views/
+  dashboard.py              Página "Dashboard" (inicio): KPI y gráficos principales en una pantalla
   reporte.py                Página "Reporte de consultas" (consultas del bot)
   negocios.py               Página "Negocios Bitrix24"
   clasificacion.py          Página "Clasificación manual"
@@ -54,6 +55,7 @@ utils/
   ui.py                     CSS y componentes: KPI, tarjeta gráfico ⇄ datos, datos crudos
   charts.py                 Opciones de ECharts (torta, barras, columnas apiladas)
   kpis.py                   Variación de KPIs contra el período anterior
+  metrics.py                Cálculo de los KPI de consultas y negocios, común a las páginas
   sheets.py                 gspread I/O (fuente, pestañas mensuales, índice de teléfonos)
   bitrix.py                 Lectura del export CSV de Bitrix24: actividad por mes e índice de teléfonos
   phone_ar.py               Formato '+54 9 <area> <local>', provincia y localidad (ENACOM) por código de área
@@ -80,9 +82,13 @@ tests/                      Pruebas de funciones puras (pytest)
 
 Navegación y filtros en la barra lateral; sólo se ejecuta la página abierta.
 El período (mes, trimestre T1–T4, semestre S1–S2, año o rango de fechas) es el
-mismo en Reporte de consultas, Negocios Bitrix24 y Análisis preliminar y se
-conserva al cambiar de página; Clasificación manual usa sólo el mes.
+mismo en Dashboard, Reporte de consultas, Negocios Bitrix24 y Análisis
+preliminar y se conserva al cambiar de página; Clasificación manual usa sólo el mes.
 
+- **Dashboard** (inicio): 6 KPIs (consultas, % sin interés real, negocios, en
+  curso, cerrados, ganados) y 6 gráficos (consultas y negocios por mes, calidad,
+  área de interés, etapas, máquinas y fuentes) en una pantalla, sin selectores ni
+  descargas. Usa los mismos cálculos que Reporte de consultas y Negocios.
 - **Reporte de consultas**: KPIs con variación contra el período anterior de
   igual duración (mini línea de 6 meses sólo con período Mes) (consultas,
   provincia y área principal, % sin interés real = sin respuestas + sin
@@ -118,7 +124,7 @@ conserva al cambiar de página; Clasificación manual usa sólo el mes.
   de color. Sin emojis: íconos Material sólo en las acciones principales.
 - Números con coma decimal ("14,3 %") en gráficos, mapa y KPIs; las tablas
   conservan el punto para seguir siendo ordenables.
-- Cada tarjeta tiene el botón Gráfico ⇄ Datos: el gráfico se desliza y aparece
+- Cada tarjeta (salvo en el Dashboard) tiene el botón Gráfico ⇄ Datos: el gráfico se desliza y aparece
   la tabla. Es sólo CSS (`on_change="ignore"`), no vuelve a ejecutar la app.
   Cambiar el tipo de gráfico re-ejecuta sólo esa tarjeta (`st.fragment`).
 - KPIs: verde/rojo según la polaridad del indicador. Indicadores negativos

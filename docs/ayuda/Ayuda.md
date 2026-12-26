@@ -8,6 +8,7 @@ Esta guía explica qué muestra cada página del informe, cómo leer sus indicad
 
 ## Páginas
 
+- [[Dashboard]]: resumen de consultas y negocios en una pantalla.
 - [[Reporte de consultas]]: consultas recibidas por WhatsApp.
 - [[Negocios Bitrix24]]: negocios de venta de máquinas.
 - [[Clasificación manual]]: revisión y clasificación de las consultas.
