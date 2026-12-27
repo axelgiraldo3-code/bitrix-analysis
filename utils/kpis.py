@@ -11,6 +11,8 @@ Cada KPI tiene una polaridad:
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pandas as pd
 
 UP_GOOD = "up_good"
@@ -35,12 +37,14 @@ def delta_kwargs(
     unit: str = "",
     decimals: int = 0,
     extra: str = "",
+    fmt: Callable[[float], str] | None = None,
 ) -> dict:
     """Variación ``current - previous``.
 
     ``unit`` se agrega al número (ej. " p.p.", " días"); ``vs`` es el
     período de comparación ("vs. sep-26"); ``extra`` es texto adicional
-    para la descripción (ej. "7 consultas · antes Córdoba").
+    para la descripción (ej. "7 consultas · antes Córdoba"). ``fmt`` escribe la
+    diferencia en otro formato (ej. importes), con el signo adelante.
     """
     if current is None or previous is None or pd.isna(current) or pd.isna(previous):
         return {
@@ -53,7 +57,9 @@ def delta_kwargs(
         delta: object = 0
         desc = " · ".join(t for t in (extra, "sin cambios", vs) if t)
     else:
-        delta = _fmt_num(diff, decimals) + unit
+        delta = (
+            _fmt_num(diff, decimals) if fmt is None else ("+" if diff > 0 else "") + fmt(diff)
+        ) + unit
         desc = " · ".join(t for t in (extra, vs) if t)
     return {"delta": delta, "delta_color": _COLOR[polarity], "delta_description": desc or None}
 
@@ -95,3 +101,26 @@ def category_kwargs(
     if prev_top not in ("—", top):
         label += f" · antes {prev_top}"
     return top, delta_kwargs(n, prev_n, polarity, vs=vs, extra=label)
+
+
+def amount_leader_kwargs(
+    current: pd.Series,
+    previous: pd.Series | None,
+    polarity: str,
+    fmt: Callable[[float], str],
+    *,
+    vs: str = "",
+) -> tuple[str, dict]:
+    """Como ``category_kwargs``, pero la categoría líder es la de mayor importe,
+    no la de más filas. ``current`` y ``previous``: totales por categoría, de
+    mayor a menor."""
+    if current.empty:
+        return "—", {"delta": None, "delta_color": "off", "delta_description": None}
+    top, amount = str(current.index[0]), float(current.iloc[0])
+    label = fmt(amount)
+    if previous is None:
+        return top, delta_kwargs(amount, None, polarity, extra=label)
+    if not previous.empty and previous.index[0] != top:
+        label += f" · antes {previous.index[0]}"
+    before = float(previous.get(top, 0.0))
+    return top, delta_kwargs(amount, before, polarity, vs=vs, extra=label, fmt=fmt)

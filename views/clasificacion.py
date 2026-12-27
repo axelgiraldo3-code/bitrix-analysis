@@ -94,7 +94,7 @@ def _body(month_df: pd.DataFrame) -> None:
 
 
 def render() -> None:
-    month = month_filter(st.session_state["_months_bot"])
+    month = month_filter(st.session_state["_months"])
     ui.page_header(
         "Clasificación manual", f"Reportes del bot · {periods.month_label(month, full=True)}"
     )

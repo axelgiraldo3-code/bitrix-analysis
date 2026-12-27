@@ -478,7 +478,7 @@ def _campanas_card(b: pd.DataFrame, label: str) -> None:
 # Página
 # ---------------------------------------------------------------------------
 def render() -> None:
-    period = period_filter(st.session_state["_months_bot"])
+    period = period_filter(st.session_state["_months"])
     if period is None:
         ui.page_header("Negocios Bitrix24")
         st.info("Elegí un rango válido en la barra lateral.")
