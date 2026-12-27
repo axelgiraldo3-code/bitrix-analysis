@@ -13,6 +13,8 @@ from utils.branding import COTEAR_BLUE, COTEAR_GRAY
 
 # El mes es el mismo en el filtro de período y en Clasificación manual
 MONTH_KEY = "mes"
+# Los calcula ``app.py`` con ``data.filter_months``
+MONTHS_STATE, MONTH_DEFAULT_STATE = "_months", "_month_default"
 MIN_YEAR = 2015
 
 
@@ -21,9 +23,11 @@ def month_filter(months: list[str]) -> str:
     al cambiar de página y es el mismo mes del filtro de período)."""
     if st.session_state.get(MONTH_KEY) not in months:
         st.session_state.pop(MONTH_KEY, None)
+    default = st.session_state.get(MONTH_DEFAULT_STATE)
     return st.sidebar.selectbox(
         "Mes",
         months,
+        index=months.index(default) if default in months else 0,
         key=MONTH_KEY,
         persist_state="session",
         format_func=lambda ym: periods.month_label(ym, full=True),

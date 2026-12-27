@@ -39,8 +39,13 @@ def _call(fn, *args, **kwargs):
     return fn(*args, **{k: v for k, v in kwargs.items() if k in params})
 
 
-def csv_bytes(df: pd.DataFrame) -> bytes:
-    return df.to_csv(index=False).encode(CSV_ENCODING)
+def csv_bytes(
+    df: pd.DataFrame, *, sep: str = ",", decimal: str = ".", float_format: str | None = None
+) -> bytes:
+    """CSV con BOM. Con ``sep=";"`` y ``decimal=","``, Excel en español lo abre
+    directamente en columnas."""
+    out = df.to_csv(index=False, sep=sep, decimal=decimal, float_format=float_format)
+    return out.encode(CSV_ENCODING)
 
 
 def plural(n: int, unit: str) -> str:
@@ -148,6 +153,12 @@ def inject_css() -> None:
       .ct-empty {{
         display: flex; align-items: center; justify-content: center;
         color: var(--ct-muted); font-size: .9rem;
+      }}
+
+      /* Ventas de repuestos: el nombre del producto estrella puede ser largo */
+      div[class*="st-key-kpis_repuestos"] div[data-testid="stMetricValue"] {{ font-size: 1.6rem; }}
+      div[class*="st-key-kpis_repuestos"] div[data-testid="stMetricValue"] * {{
+        white-space: normal; overflow: visible; line-height: 1.2;
       }}
 
       /* Desplegables (datos crudos) como tarjeta */
@@ -273,16 +284,18 @@ def kpi(
     trend: list | None = None,
     months: list[str] | None = None,
     unit: str = "",
+    fmt: Callable[[float], str] | None = None,
 ) -> None:
     """``delta`` = kwargs de ``utils.kpis.delta_kwargs`` / ``category_kwargs``.
     ``trend``: valores de los últimos meses (el último es el actual) y
     ``months`` sus 'YYYY-MM', para la mini línea de tendencia (no se dibuja
-    con menos de 2 valores)."""
+    con menos de 2 valores). ``fmt``: formato de sus valores (ej. importes)."""
     with col:
         _call(st.metric, label, value, help=help, **delta)
         if trend and months and len([v for v in trend if v is not None]) >= 2:
             labels = [periods.MONTHS_ES[int(m[5:7]) - 1].capitalize() for m in months]
-            echart(charts.sparkline(labels, trend, _trend_color(delta), unit=unit), height=56)
+            color = _trend_color(delta)
+            echart(charts.sparkline(labels, trend, color, unit=unit, fmt=fmt), height=56)
 
 
 def kpi_row(key: str, n: int = 4):

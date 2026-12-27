@@ -3,12 +3,15 @@
 Convenciones:
 - Libro FUENTE: reportes crudos del bot (una sola pestaña, sin cabecera).
 - Libro DESTINO: persistencia con pestañas por mes: 'YYYY-MM_Bot' y 'YYYY-MM_Bitrix'.
+  Excepción: las ventas de repuestos van en una sola pestaña ('Repuestos_Ventas').
 """
 
 from __future__ import annotations
 
 import json
+import random
 import re
+import threading
 import time
 from collections.abc import Callable
 from datetime import datetime
@@ -19,6 +22,9 @@ import gspread
 import pandas as pd
 import streamlit as st
 from google.oauth2.service_account import Credentials
+from gspread.utils import ValueRenderOption
+
+from . import repuestos
 
 T = TypeVar("T")
 
@@ -692,3 +698,227 @@ def write_phone_index(df: pd.DataFrame) -> None:
     )
     _set_meta(_PHONE_INDEX_META, datetime.now().isoformat(timespec="seconds"))
     read_phone_index.clear()
+
+
+# ---------------------------------------------------------------------------
+# Ventas de repuestos (pestaña Repuestos_Ventas)
+# ---------------------------------------------------------------------------
+# Son importes: no se pueden perder ni duplicar. Por eso no usan la cola de
+# pendientes (el disco de Streamlit Cloud es temporal), ni ``_with_retry`` al
+# escribir (si Sheets guardó pero se cortó la respuesta, repetir duplica), ni
+# ``_ensure_worksheet`` (pisa una cabecera distinta).
+PARTS_TAB = "Repuestos_Ventas"
+_PARTS_CHECK_DELAY_SEC = 1.0
+_PARTS_LOCK = threading.Lock()
+
+
+class PartsError(Exception):
+    """Problema al leer o guardar ventas de repuestos, con un mensaje para
+    mostrar tal cual."""
+
+
+def _parts_old_header(values: list[list]) -> bool:
+    """La pestaña es de antes de sumar el e-mail y esa columna está libre."""
+    n = len(repuestos.OLD_HEADERS)
+    return [repuestos.text(v) for v in values[0][:n]] == repuestos.OLD_HEADERS and not any(
+        repuestos.text(v) for row in values for v in row[n : n + 1]
+    )
+
+
+def _parts_header_ok(values: list[list]) -> bool:
+    header = [repuestos.text(v) for v in values[0][: len(repuestos.HEADERS)]]
+    return header == repuestos.HEADERS or _parts_old_header(values)
+
+
+def _parts_fetch() -> tuple[gspread.Spreadsheet, gspread.Worksheet | None, list[list]]:
+    """Lectura sin caché: (libro, pestaña o None si no existe, celdas). Los
+    números vienen como números: como texto, Sheets en español devuelve
+    "1.234,50"."""
+    sh = _open_dest()
+    try:
+        ws = sh.worksheet(PARTS_TAB)
+    except gspread.WorksheetNotFound:
+        return sh, None, []
+    values = ws.get_all_values(value_render_option=ValueRenderOption.unformatted)
+    if not any(repuestos.text(v) for row in values for v in row):
+        return sh, ws, []
+    if not _parts_header_ok(values):
+        raise PartsError(
+            f'La cabecera de la pestaña "{PARTS_TAB}" no es la esperada. Para no pisar datos, '
+            "no se lee ni se guarda nada hasta corregirla: tiene que decir "
+            + " | ".join(repuestos.HEADERS)
+        )
+    return sh, ws, values
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def read_parts_sales() -> tuple[pd.DataFrame, list[str]]:
+    """(ventas de repuestos, avisos). Sin la pestaña devuelve la tabla vacía:
+    se crea recién al guardar la primera venta."""
+    try:
+        return repuestos.parse_rows(_parts_fetch()[2])
+    except PartsError:
+        raise
+    except Exception:  # corte pasajero: leer de nuevo no tiene riesgo
+        return repuestos.parse_rows(_with_retry(_parts_fetch)[2])
+
+
+def _parts_cells(row: dict) -> dict:
+    """Fila en el formato de la API: los textos como texto (un teléfono con
+    "+" o un producto con "=" no se leen como fórmula) y los números como
+    números."""
+    cells = []
+    for h in repuestos.HEADERS:
+        if h in repuestos.NUMBER_COLUMNS:
+            pattern = "#,##0.00" if h == "Facturado USD" else "0"
+            value = {"numberValue": row[h]}
+            fmt = {"type": "NUMBER", "pattern": pattern}
+        else:
+            value, fmt = {"stringValue": row[h]}, {"type": "TEXT"}
+        cells.append({"userEnteredValue": value, "userEnteredFormat": {"numberFormat": fmt}})
+    return {"values": cells}
+
+
+_PARTS_FIELDS = "userEnteredValue,userEnteredFormat.numberFormat"
+
+
+def _parts_same(current: list, row: dict) -> bool:
+    """La fila de la planilla ya tiene los valores de ``row``, sin mirar la hora
+    en que se guardó (un doble clic no es un cambio)."""
+    for h, v in zip(repuestos.HEADERS, [*current, *[""] * len(repuestos.HEADERS)]):
+        if h in ("Creado", "Modificado"):
+            continue
+        same = (
+            repuestos.number(v) == float(row[h])
+            if h in repuestos.NUMBER_COLUMNS
+            else repuestos.text(v) == row[h]
+        )
+        if not same:
+            return False
+    return True
+
+
+def _parts_requests(
+    ws: gspread.Worksheet | None,
+    values: list[list],
+    sale_id: str,
+    rows: list[dict],
+    must_exist: bool,
+) -> list[dict]:
+    """Pedidos para que la venta ``sale_id`` quede exactamente como ``rows``
+    (vacío: eliminarla). Las filas se ubican por ID, nunca por posición. Lista
+    vacía si la planilla ya está así, lo que hace seguro repetir un guardado."""
+    current: dict[str, int] = {}
+    for i, raw in enumerate(values[1:], start=1):
+        row = dict(zip(repuestos.HEADERS, raw))
+        if repuestos.text(row.get("ID venta")) != sale_id:
+            continue
+        item = repuestos.text(row.get("ID item"))
+        if not item or item in current:
+            raise PartsError(
+                f'La pestaña "{PARTS_TAB}" tiene filas de esta venta con el ID vacío o '
+                f"repetido (fila {i + 1}). Corregilo en la planilla antes de modificarla."
+            )
+        current[item] = i
+    if must_exist and not current:
+        raise PartsError("La venta ya no está en la planilla. Recargá la página.")
+
+    requests: list[dict] = []
+    sheet_id = ws.id if ws else None
+    if sheet_id is None and rows:
+        # Pestaña, cabecera y venta en un mismo pedido: se crea todo o nada
+        sheet_id = random.randint(1, 2**31 - 1)
+        grid = {"rowCount": 200, "columnCount": len(repuestos.HEADERS), "frozenRowCount": 1}
+        props = {"sheetId": sheet_id, "title": PARTS_TAB, "gridProperties": grid}
+        requests.append({"addSheet": {"properties": props}})
+    if not values and rows:
+        requests += _parts_header_requests(ws, sheet_id)
+    changes, new = [], []
+    for row in rows:
+        i = current.pop(row["ID item"], None)
+        if i is None:
+            new.append(_parts_cells(row))
+        elif not _parts_same(values[i], row):
+            changes.append(_parts_update(sheet_id, i, _parts_cells(row)))
+    if new:
+        changes.append({"appendCells": {"sheetId": sheet_id, "rows": new, "fields": _PARTS_FIELDS}})
+    if changes and values and _parts_old_header(values):
+        requests += _parts_header_requests(ws, sheet_id)
+    requests += changes
+    # Al final y de abajo hacia arriba: borrar una fila corre las de abajo
+    for i in sorted(current.values(), reverse=True):
+        span = {"sheetId": sheet_id, "dimension": "ROWS", "startIndex": i, "endIndex": i + 1}
+        requests.append({"deleteDimension": {"range": span}})
+    return requests
+
+
+def _parts_header_requests(ws: gspread.Worksheet | None, sheet_id: int) -> list[dict]:
+    """Cabecera completa, con lugar para todas las columnas si la pestaña se
+    creó con menos."""
+    header = [{"userEnteredValue": {"stringValue": h}} for h in repuestos.HEADERS]
+    requests = [_parts_update(sheet_id, 0, {"values": header})]
+    missing = len(repuestos.HEADERS) - ws.col_count if ws else 0
+    if missing > 0:
+        grow = {"sheetId": sheet_id, "dimension": "COLUMNS", "length": missing}
+        requests.insert(0, {"appendDimension": grow})
+    return requests
+
+
+def _parts_update(sheet_id: int, row_index: int, row: dict) -> dict:
+    start = {"sheetId": sheet_id, "rowIndex": row_index, "columnIndex": 0}
+    return {"updateCells": {"start": start, "rows": [row], "fields": _PARTS_FIELDS}}
+
+
+def _rejected(e: Exception) -> bool:
+    """Google contestó que no (cuota, permisos, pedido inválido): seguro que no
+    se guardó. Un corte de red o un error 5xx, en cambio, no lo asegura."""
+    status = getattr(getattr(e, "response", None), "status_code", None)
+    return is_quota_error(e) or (status is not None and 400 <= status < 500 and status != 408)
+
+
+def _parts_write(sale_id: str, rows: list[dict], must_exist: bool) -> None:
+    """Lee en fresco y aplica todos los cambios en un único pedido (Sheets lo
+    aplica entero o nada).
+
+    Si el pedido falla no se repite: se relee la planilla y, si los cambios
+    están, el guardado salió bien aunque se haya cortado la respuesta. Si no
+    están, se informa el error; volver a guardar las mismas filas es seguro."""
+    with _PARTS_LOCK:
+        sh, ws, values = _parts_fetch()
+        requests = _parts_requests(ws, values, sale_id, rows, must_exist)
+        if not requests:
+            return
+        try:
+            sh.batch_update({"requests": requests})
+        except Exception as e:
+            if _rejected(e):
+                raise
+            time.sleep(_PARTS_CHECK_DELAY_SEC)
+            try:
+                _, ws, values = _parts_fetch()
+                pending = _parts_requests(ws, values, sale_id, rows, False)
+            except Exception as check:
+                raise PartsError(
+                    "Se cortó la conexión con Google Sheets y no se pudo confirmar si el cambio "
+                    "se guardó. Volvé a intentar en un minuto: si ya estaba guardado, no se "
+                    "duplica."
+                ) from check
+            if pending:
+                raise e
+        finally:
+            read_parts_sales.clear()
+
+
+def save_parts_sale(rows: list[dict], *, editing: bool = False) -> None:
+    """Guarda una venta (``repuestos.sale_rows``), nueva o editada. Ante un
+    error, reintentar con los MISMOS ID: evitan que se duplique."""
+    if not rows or len({r["ID venta"] for r in rows}) != 1:
+        raise ValueError("Se guarda una venta por vez, con al menos un producto.")
+    _parts_write(rows[0]["ID venta"], rows, must_exist=editing)
+
+
+def delete_parts_sale(sale_id: str) -> None:
+    """Elimina todas las filas de una venta. Si ya no está, no hace nada."""
+    if not sale_id:
+        raise ValueError("Falta el ID de la venta.")
+    _parts_write(sale_id, [], must_exist=False)

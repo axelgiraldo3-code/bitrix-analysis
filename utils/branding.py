@@ -82,6 +82,20 @@ SOURCE_OTHER_COLOR = COTEAR_GRAY
 SOURCE_EMPTY = "Sin fuente"
 
 
+# Canales de las ventas de repuestos (carga manual), en el orden del formulario.
+# Es una lista propia: no pasa por ``canonical_source``, que es para las fuentes
+# de Bitrix. Para sumar un canal, agregarlo acá con su color.
+PARTS_CHANNEL_COLORS = {
+    "WhatsApp": SOURCE_COLORS["WhatsApp"],
+    "Correo": SOURCE_COLORS["Correo"],
+    "Sitio Web (consulta)": "#01498E",
+    "Sitio Web (compra directa)": "#2BB3A3",
+    "Llamada": SOURCE_COLORS["Llamada"],
+    "Derivación de otra área": SOURCE_COLORS["Derivación de otra area"],
+}
+PARTS_CHANNELS = list(PARTS_CHANNEL_COLORS)
+
+
 # Red del anuncio de las campañas (utils/campaigns.py)
 NETWORK_COLORS = {"Facebook": "#01498E", "Instagram": "#D35FB7", "Otra": COTEAR_GRAY}
 

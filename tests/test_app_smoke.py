@@ -11,10 +11,12 @@ from datetime import datetime, timedelta
 
 import pandas as pd
 import pytest
+from fake_book import FakeBook
 from streamlit.testing.v1 import AppTest
+from streamlit.testing.v1.element_tree import Selectbox, WidgetState
 from streamlit.util import calc_hash
 
-from utils import data, pending, periods, sheets
+from utils import data, pending, periods, repuestos, sheets
 
 _NOW = datetime.now()
 _YM = _NOW.strftime("%Y-%m")
@@ -182,6 +184,7 @@ def fake_io(monkeypatch, tmp_path):
         sheets, "read_phone_index", lambda: (index[sheets.PHONE_INDEX_HEADERS], datetime.now())
     )
     monkeypatch.setattr(sheets, "load_ignored_phones", lambda: set())
+    monkeypatch.setattr(sheets, "read_parts_sales", lambda: (repuestos.empty_sales(), []))
     for name in (
         "sync_month_bot",
         "write_month_dataframe",
@@ -189,12 +192,15 @@ def fake_io(monkeypatch, tmp_path):
         "set_last_bitrix_import",
         "write_phone_index",
         "batch_upsert_bot_rows",
+        "save_parts_sale",
+        "delete_parts_sale",
     ):
         monkeypatch.setattr(sheets, name, lambda *a, **k: None)
 
 
 @pytest.mark.parametrize(
-    "url_path", ["dashboard", "reporte", "negocios", "clasificacion", "analisis", "ayuda"]
+    "url_path",
+    ["dashboard", "reporte", "negocios", "repuestos", "clasificacion", "analisis", "ayuda"],
 )
 def test_page_runs(fake_io, url_path):
     at = AppTest.from_file("../app.py", default_timeout=30)
@@ -213,7 +219,7 @@ def test_import_dialog_opens(fake_io):
     assert not at.exception, [e.value for e in at.exception]
 
 
-@pytest.mark.parametrize("url_path", ["dashboard", "reporte", "negocios", "analisis"])
+@pytest.mark.parametrize("url_path", ["dashboard", "reporte", "negocios", "repuestos", "analisis"])
 @pytest.mark.parametrize("kind", ["Trimestre", "Año", "Rango personalizado"])
 def test_page_runs_with_period(fake_io, url_path, kind):
     """Las páginas con filtro de período abren con períodos de varios meses
@@ -251,7 +257,7 @@ def test_period_kept_between_pages(fake_io):
     at.session_state["periodo_tipo"] = "Semestre"
     at.run()
     sem = f"S{1 if _NOW.month <= 6 else 2} {_NOW.year}"
-    for url_path in ("negocios", "analisis", "dashboard"):
+    for url_path in ("negocios", "repuestos", "analisis", "dashboard"):
         at._page_hash = calc_hash(url_path)
         at.run()
         at.run()  # ver test_page_runs_with_period
@@ -358,3 +364,219 @@ def test_dashboard_survives_a_failed_read(fake_io, monkeypatch, broken, blocks):
     assert sum("Sin datos" in x.value for x in at.markdown) == blocks
     assert any("sin conexión" in w.value for w in at.warning)
     assert [v for v, _ in _metrics(at).values()].count("—") == (4 if blocks == 3 else 2)
+
+
+# --- Ventas de repuestos ----------------------------------------------------------
+def _choice_state(box: Selectbox) -> WidgetState:
+    """AppTest no admite en un selectbox un valor que no esté en la lista
+    (``accept_new_options``): se manda el texto, como hace el navegador."""
+    ws = WidgetState()
+    ws.id = box.id
+    if box.value is not None:
+        ws.string_value = str(box.format_func(box.value))
+    return ws
+
+
+@pytest.fixture
+def book(monkeypatch, request):
+    """Las ventas se guardan y leen de verdad, sobre un libro en memoria."""
+    read, save, delete = sheets.read_parts_sales, sheets.save_parts_sale, sheets.delete_parts_sale
+    request.getfixturevalue("fake_io")
+    monkeypatch.setattr(sheets, "read_parts_sales", read)
+    monkeypatch.setattr(sheets, "save_parts_sale", save)
+    monkeypatch.setattr(sheets, "delete_parts_sale", delete)
+    monkeypatch.setattr(Selectbox, "_widget_state", property(_choice_state))
+    b = FakeBook()
+    b.install(monkeypatch)
+    yield b
+    read.clear()
+
+
+def _field(at: AppTest, kind: str, name: str, n: int = 0):
+    return [w for w in getattr(at, kind) if (w.key or "").startswith(f"pf_{name}_")][n]
+
+
+def _fill(at: AppTest, product: str, amount: float, n: int = 0) -> None:
+    _field(at, "selectbox", "producto", n).set_value(product)
+    _field(at, "number_input", "facturado", n).set_value(amount)
+
+
+def _ok(at: AppTest) -> AppTest:
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _register(at: AppTest, client: str = "Taller Prueba") -> None:
+    """Abre el formulario y completa todo menos los productos."""
+    _ok(at.button(key="rep_registrar").click().run())
+    _field(at, "selectbox", "canal").set_value("WhatsApp")
+    _field(at, "selectbox", "cliente").set_value(client)
+
+
+def _pick_first_row(at: AppTest) -> None:
+    key = next(k for k in at.session_state._state.filtered_state if str(k).startswith("rep_tabla_"))
+    at.session_state[key] = {"selection": {"rows": [0], "columns": [], "cells": []}}
+    _ok(at.run())
+
+
+def _names(book: FakeBook) -> list[str]:
+    return [r[repuestos.HEADERS.index("Producto")] for r in book.rows[1:]]
+
+
+def test_parts_register_edit_and_delete(book):
+    at = _open("repuestos")
+    assert any("No hay ventas de repuestos" in i.value for i in at.info)
+    assert at.metric.len == 0 and book.calls == []
+
+    _register(at)
+    _field(at, "text_input", "email").set_value("Compras@Taller.com")
+    _fill(at, "Turcite", 100.0)
+    _ok(at.button(key="pf_add").click().run())
+    _fill(at, "Husillo", 250.5, 1)
+    _ok(at.run())
+    assert any("US$ 350,50" in m.value for m in at.markdown)  # total a la vista
+    _ok(at.button(key="pf_save").click().run())
+    assert _names(book) == ["Turcite", "Husillo"] and len(book.calls) == 1
+    m = _metrics(at)
+    assert m["Ventas"][0] == "1" and m["Producto estrella"][0] == "Husillo"
+    assert m["Facturación (USD, IVA incl.)"][0] == repuestos.fmt_usd(350.5)
+    assert not [b for b in at.button if b.key == "pf_save"]  # el formulario se cerró
+
+    _pick_first_row(at)
+    _ok(at.button(key="rep_editar").click().run())
+    assert _field(at, "selectbox", "cliente").value == "Taller Prueba"
+    assert _field(at, "text_input", "email").value == "compras@taller.com"
+    quitar = [b for b in at.button if (b.key or "").startswith("pf_quitar_")]
+    _ok(quitar[0].click().run())
+    _field(at, "number_input", "facturado").set_value(300.0)
+    _ok(at.button(key="pf_save").click().run())
+    assert _names(book) == ["Husillo"] and len(book.calls) == 2
+    assert book.rows[1][repuestos.HEADERS.index("E-mail")] == "compras@taller.com"
+
+    _pick_first_row(at)
+    _ok(at.button(key="rep_eliminar").click().run())
+    text = next(m.value for m in at.markdown if "Se elimina la venta" in m.value)
+    assert "Taller Prueba" in text and "US$ 300,00" in text
+    _ok(at.button(key="pd_cancel").click().run())
+    assert _names(book) == ["Husillo"]
+    _pick_first_row(at)
+    _ok(at.button(key="rep_eliminar").click().run())
+    _ok(at.button(key="pd_confirm").click().run())
+    assert _names(book) == []
+
+
+@pytest.mark.parametrize("cut", ["antes", "despues y sin red"])
+def test_parts_failed_save_keeps_the_form(book, cut):
+    """Con un corte al guardar, lo cargado sigue en pantalla y volver a
+    apretar Guardar deja una sola venta."""
+    at = _open("repuestos")
+    _register(at)
+    _fill(at, "Turcite", 100.0)
+    book.fail = cut
+    _ok(at.button(key="pf_save").click().run())
+    assert len(at.error) == 1
+    assert _field(at, "selectbox", "producto").value == "Turcite"
+    assert _field(at, "number_input", "facturado").value == 100.0
+    book.offline = False
+    _ok(at.button(key="pf_save").click().run())
+    assert _names(book) == ["Turcite"] and not at.error
+
+
+def test_parts_invalid_form_does_not_save(book):
+    at = _open("repuestos")
+    _ok(at.button(key="rep_registrar").click().run())
+    _ok(at.button(key="pf_save").click().run())
+    assert {e.value for e in at.error} == {
+        "Falta el canal.",
+        "Falta el cliente.",
+        "Cargá al menos un producto.",
+    }
+    _ok(at.button(key="pf_cancel").click().run())
+    assert book.calls == [] and not at.error
+
+
+def _add_sale(book: FakeBook, day: datetime, *products: str) -> None:
+    items = [
+        {"id": repuestos.new_id(), "producto": p, "cantidad": 1, "facturado": 100.0}
+        for p in products
+    ]
+    sale = {"id": repuestos.new_id(), "fecha": day.date(), "canal": "Correo", "cliente": "Taller"}
+    sheets.save_parts_sale(repuestos.sale_rows({**sale, "items": items}, _NOW))
+
+
+def test_parts_edit_includes_items_outside_the_period(book):
+    """Una fecha corregida a mano deja un producto en otro mes: al editar la
+    venta tiene que aparecer igual, para no borrarlo sin aviso."""
+    _add_sale(book, _NOW, "Turcite", "Husillo")
+    book.rows[2][repuestos.HEADERS.index("Fecha")] = "05-01-20"
+    sheets.read_parts_sales.clear()
+    at = _open("repuestos")
+    _pick_first_row(at)
+    _ok(at.button(key="rep_editar").click().run())
+    assert len([s for s in at.selectbox if s.key.startswith("pf_producto_")]) == 2
+
+
+def test_parts_new_month_keeps_the_chosen_one(book):
+    """Registrar una venta en un mes nuevo lo suma al filtro sin mover el mes
+    elegido."""
+    at = _open("repuestos")
+    chosen = at.selectbox(key="mes").value
+    _register(at)
+    old = (_NOW - timedelta(days=400)).date()
+    _field(at, "date_input", "fecha").set_value(old)
+    _fill(at, "Turcite", 100.0)
+    _ok(at.button(key="pf_save").click().run())
+    _ok(at.run())
+    box = at.selectbox(key="mes")
+    assert box.value == chosen and len(box.options) == 3
+    assert _names(book) == ["Turcite"]
+
+
+def test_parts_page_without_bot(book, monkeypatch):
+    """Si no se puede leer el bot, la página abre igual; las demás avisan."""
+    _add_sale(book, _NOW, "Turcite")
+    at = AppTest.from_file("../app.py", default_timeout=30)
+
+    def boom(*a, **k):
+        raise RuntimeError("sin conexión")
+
+    monkeypatch.setattr(data, "load_bot", boom)
+    monkeypatch.setattr(sheets, "get_last_bitrix_import", boom)
+    _ok(at.run())
+    assert any("sin conexión" in e.value for e in at.error)
+    at._page_hash = calc_hash("repuestos")
+    _ok(at.run())
+    assert not at.error and _metrics(at)["Ventas"][0] == "1"
+    assert "Consulta previa" not in at.dataframe[-1].value
+
+
+def test_other_pages_work_without_sales(fake_io, monkeypatch):
+    """Si no se pueden leer las ventas, sólo se ve afectada su página."""
+
+    def boom():
+        raise sheets.PartsError("cabecera inesperada")
+
+    monkeypatch.setattr(sheets, "read_parts_sales", boom)
+    at = _open("reporte")
+    assert not at.error
+    at = _open("repuestos")
+    assert [e.value for e in at.error] == ["cabecera inesperada"]
+
+
+@pytest.mark.parametrize(
+    "url_path", ["dashboard", "reporte", "negocios", "clasificacion", "analisis"]
+)
+def test_month_without_queries(fake_io, monkeypatch, url_path):
+    """Un mes que está en el filtro sólo por una venta no rompe las demás."""
+    old = periods.shift_months(_YM, -14)
+    monkeypatch.setattr(repuestos, "sale_months", lambda df: [old])
+    empty = {"Bot": sheets.BOT_HEADERS, "Bitrix": sheets.BITRIX_HEADERS}
+    tab = lambda ym, kind: pd.DataFrame(columns=empty[kind])  # noqa: E731
+    monkeypatch.setattr(sheets, "read_month_dataframe", tab)
+    monkeypatch.setattr(
+        sheets, "read_months_batch", lambda yms, kind: {ym: tab(ym, kind) for ym in yms}
+    )
+    at = _open(url_path)
+    assert at.selectbox(key="mes").value == _YM  # el inicial sigue siendo el último con consultas
+    _ok(at.selectbox(key="mes").set_value(old).run())
+    assert at.selectbox(key="mes").value == old

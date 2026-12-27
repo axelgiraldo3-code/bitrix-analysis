@@ -89,7 +89,7 @@ def _informe_card(
 
 def render() -> None:
     bot_raw = st.session_state["_bot_raw"]
-    period = period_filter(st.session_state["_months_bot"])
+    period = period_filter(st.session_state["_months"])
     if period is None:
         ui.page_header("Análisis preliminar")
         st.info("Elegí un rango válido en la barra lateral.")

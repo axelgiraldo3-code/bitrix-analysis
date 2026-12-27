@@ -13,7 +13,7 @@ import time
 import pandas as pd
 import streamlit as st
 
-from . import bitrix, cache, metrics, pending, periods, sheets, trends
+from . import bitrix, cache, metrics, pending, periods, repuestos, sheets, trends
 from .machinery import classify_machinery
 from .phone_ar import locality_of, province_of, significant_ar
 
@@ -26,7 +26,8 @@ SHEETS_QUOTA_WARNING = (
     "Google Sheets limitó las lecturas por un momento (cuota por minuto). "
     "Algunos meses no se cargaron: reintentá en un minuto."
 )
-_SESSION_MEMOS = ("_bitrix_memo", "_phone_index_memo")
+_SESSION_MEMOS = ("_bitrix_memo", "_phone_index_memo", "_sales_failed_at")
+SALES_RETRY_SEC = 60
 
 
 # -----------------------------------------------------------------------------
@@ -484,3 +485,28 @@ def deals_with_previous(kind: str, start, end, p_start, p_end):
         {**h_sources, **sources},
         warns + [w for w in h_warns if w not in warns],
     )
+
+
+# -----------------------------------------------------------------------------
+# Meses del filtro
+# -----------------------------------------------------------------------------
+def _sales_months() -> list[str]:
+    """Meses con ventas de repuestos; vacío si no se pueden leer. Un error no
+    frena a las demás páginas, y no se vuelve a probar en cada interacción."""
+    failed_at = st.session_state.get("_sales_failed_at", 0)
+    if time.time() - failed_at < SALES_RETRY_SEC:
+        return []
+    try:
+        return repuestos.sale_months(sheets.read_parts_sales()[0])
+    except Exception:
+        st.session_state["_sales_failed_at"] = time.time()
+        return []
+
+
+def filter_months(months_bot: list[str]) -> tuple[list[str], str]:
+    """(meses del filtro, mes inicial), iguales para todas las páginas: los que
+    tienen consultas o ventas y el actual, del más nuevo al más viejo. El
+    inicial es el último con consultas."""
+    current = repuestos.now_ar().strftime("%Y-%m")
+    months = sorted({*months_bot, *_sales_months(), current}, reverse=True)
+    return months, months_bot[0] if months_bot else current

@@ -44,3 +44,7 @@ Los negocios llegan desde el archivo que se exporta de Bitrix24 y se importa en 
 El tipo de máquina se obtiene del nombre del negocio. Se reconocen las variantes más comunes; por ejemplo, "centro de torneado" se cuenta como Torno CNC y "VMC" como Centro de mecanizado. Si el nombre no menciona la máquina, el negocio queda como "Otro / Sin clasificar". La lista completa está en [[Tipos de máquina]].
 
 Las fuentes y los motivos de baja escritos de distintas formas se cuentan juntos, y cada uno conserva el mismo color en todos los gráficos.
+
+## Ventas de repuestos
+
+Se cargan a mano en la página [[Ventas de repuestos]], con importes en dólares e IVA incluido. No dependen de las consultas ni de Bitrix24.

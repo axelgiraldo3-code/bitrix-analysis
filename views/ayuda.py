@@ -19,13 +19,14 @@ BACK = "[:material/arrow_upward: Volver al índice](#indice)"
 
 def values() -> dict[str, object]:
     """Valores que las notas toman del código, para que no queden desactualizados."""
-    from views import dashboard, negocios, reporte
+    from views import dashboard, negocios, reporte, repuestos
 
     return {
         "meses_tendencia": data.TREND_MONTHS,
         "hora_inicio": reporte.DAY_START_HOUR,
         "tipos_maquina": negocios.TOP_MACHINES,
         "barras_dashboard": dashboard.TOP_BARS,
+        "barras_repuestos": repuestos.TOP_PRODUCTS,
         "dias_bitrix": data.BITRIX_IMPORT_STALE_DAYS,
         "tabla_maquinas": machinery.examples_table(),
     }

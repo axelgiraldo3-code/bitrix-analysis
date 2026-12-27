@@ -234,7 +234,7 @@ def _card(col, key: str, title: str, option: dict | None) -> None:
 # ---------------------------------------------------------------------------
 def render() -> None:
     months_bot = st.session_state["_months_bot"]
-    period = period_filter(months_bot)
+    period = period_filter(st.session_state["_months"])
     if period is None:
         ui.compact_header("Dashboard")
         st.info("Elegí un rango válido en la barra lateral.")

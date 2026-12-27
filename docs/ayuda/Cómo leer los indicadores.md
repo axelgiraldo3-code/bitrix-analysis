@@ -14,7 +14,7 @@ El color de la diferencia indica si el cambio es favorable.
 
 | Color | Indicadores |
 |---|---|
-| Verde al subir, rojo al bajar | Consultas, negocios, cerrados, ganados y las categorías principales (provincia, área, fuente) |
+| Verde al subir, rojo al bajar | Consultas, negocios, cerrados, ganados, los indicadores de ventas de repuestos y las categorías principales (provincia, área, fuente) |
 | Verde al bajar, rojo al subir | Porcentaje sin interés real y motivo de baja más frecuente |
 | Gris | Negocios en curso y vida de negocio, que no son buenos ni malos por sí mismos |
 
@@ -22,7 +22,7 @@ Cuando el indicador es un porcentaje, la diferencia se expresa en puntos porcent
 
 ### Indicadores de categoría
 
-Algunos indicadores muestran un nombre en lugar de un número, como la provincia con más consultas. En ese caso, la diferencia indica cuántos casos más o menos tuvo esa categoría respecto del período anterior. Si en el período anterior la primera era otra, se aclara cuál ("antes Salta").
+Algunos indicadores muestran un nombre en lugar de un número, como la provincia con más consultas. En ese caso, la diferencia indica cuántos casos más o menos tuvo esa categoría respecto del período anterior (en el producto estrella, cuánto cambió su facturación). Si en el período anterior la primera era otra, se aclara cuál ("antes Salta").
 
 ### Línea de evolución
 
@@ -43,4 +43,4 @@ Los porcentajes de las tortas se redondean por separado, por lo que a veces suma
 
 ## Datos completos
 
-Al final de cada página, salvo en el Dashboard, hay una sección desplegable con la tabla completa que alimenta los gráficos y un botón para descargarla y abrirla en Excel.
+Al final de las páginas de consultas y de negocios hay una sección desplegable con la tabla completa que alimenta los gráficos y un botón para descargarla y abrirla en Excel.

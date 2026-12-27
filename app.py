@@ -17,7 +17,7 @@ import pandas as pd
 import streamlit as st
 
 from utils import cache, data, pending, sheets, ui
-from views import analisis, ayuda, clasificacion, dashboard, negocios, reporte
+from views import analisis, ayuda, clasificacion, dashboard, negocios, reporte, repuestos
 
 st.set_page_config(
     page_title="COTEAR · Informe de Actividad Comercial",
@@ -71,6 +71,12 @@ page = st.navigation(
             url_path="negocios",
         ),
         st.Page(
+            repuestos.render,
+            title="Ventas de repuestos",
+            icon=":material/sell:",
+            url_path="repuestos",
+        ),
+        st.Page(
             clasificacion.render,
             title="Clasificación manual",
             icon=":material/fact_check:",
@@ -92,18 +98,23 @@ if page.url_path == "ayuda":
 
 
 # --- Reportes del bot (comunes al resto de las páginas) ---------------------
+# Ventas de repuestos no depende del bot: abre aunque no se pueda leer
+_needs_bot = page.url_path != "repuestos"
 try:
     _bot_raw = data.load_bot()
 except Exception as e:
-    st.error(f"No se pudieron leer los reportes del bot: {e}")
-    st.stop()
+    if _needs_bot:
+        st.error(f"No se pudieron leer los reportes del bot: {e}")
+        st.stop()
+    _bot_raw = None
 
-_months_bot = cache.available_year_months(_bot_raw)
-if not _months_bot:
+_months_bot = cache.available_year_months(_bot_raw) if _bot_raw is not None else []
+if not _months_bot and _needs_bot:
     st.info("No hay reportes del bot todavía.")
     st.stop()
 st.session_state["_bot_raw"] = _bot_raw
 st.session_state["_months_bot"] = _months_bot
+st.session_state["_months"], st.session_state["_month_default"] = data.filter_months(_months_bot)
 
 st.sidebar.markdown("### Filtros")
 page.run()
@@ -123,7 +134,7 @@ def _sync_pending() -> None:
             d = datetime.strptime(str(row["Fecha"]), "%d-%m-%y")
             ym = f"{d.year:04d}-{d.month:02d}"
         except ValueError:
-            ym = st.session_state.get("mes", _months_bot[0])
+            ym = st.session_state.get("mes", st.session_state["_month_default"])
         by_month[ym].append(row)
     try:
         for ym, rs in by_month.items():
@@ -210,15 +221,17 @@ with st.sidebar:
 
     st.markdown("### Datos")
     try:
-        last_import, import_unknown = sheets.get_last_bitrix_import(), False
+        last_import, import_unknown = sheets.get_last_bitrix_import(), ""
     except Exception as e:
-        if not sheets.is_quota_error(e):
+        quota = sheets.is_quota_error(e)
+        if _needs_bot and not quota:
             raise
-        last_import, import_unknown = None, True
+        last_import = None
+        import_unknown = "cuota de Google Sheets" if quota else "Google Sheets no responde"
     if import_unknown:
         st.caption(
             ":material/hourglass_empty: Bitrix: estado no disponible "
-            "(cuota de Google Sheets, reintentá en un minuto)"
+            f"({import_unknown}, reintentá en un minuto)"
         )
     elif last_import:
         age_days = (datetime.now() - last_import).days

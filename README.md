@@ -1,7 +1,8 @@
 # COTEAR — Informe de Actividad Comercial
 
 Aplicación Streamlit para analizar los reportes del bot de WhatsApp
-(Neurolinks) y las negociaciones de Bitrix24 de Cotear SRL.
+(Neurolinks) y las negociaciones de Bitrix24 de Cotear SRL, y para registrar
+las ventas de repuestos.
 
 ## Setup local
 
@@ -46,6 +47,7 @@ views/
   dashboard.py              Página "Dashboard" (inicio): KPI y gráficos principales en una pantalla
   reporte.py                Página "Reporte de consultas" (consultas del bot)
   negocios.py               Página "Negocios Bitrix24"
+  repuestos.py              Página "Ventas de repuestos" (carga, edición y análisis)
   clasificacion.py          Página "Clasificación manual"
   analisis.py               Página "Análisis preliminar" (embudo e informe del período)
   ayuda.py                  Página "Ayuda": muestra las notas de docs/ayuda/
@@ -56,7 +58,8 @@ utils/
   charts.py                 Opciones de ECharts (torta, barras, columnas apiladas)
   kpis.py                   Variación de KPIs contra el período anterior
   metrics.py                Cálculo de los KPI de consultas y negocios, común a las páginas
-  sheets.py                 gspread I/O (fuente, pestañas mensuales, índice de teléfonos)
+  repuestos.py              Ventas de repuestos cargadas a mano: validación, cálculos y tabla del CSV
+  sheets.py                 gspread I/O (fuente, pestañas mensuales, índice de teléfonos, ventas de repuestos)
   bitrix.py                 Lectura del export CSV de Bitrix24: actividad por mes e índice de teléfonos
   phone_ar.py               Formato '+54 9 <area> <local>', provincia y localidad (ENACOM) por código de área
   geo.py                    Conteo por provincia y localidad, mapa de provincias y de burbujas por localidad
@@ -82,8 +85,9 @@ tests/                      Pruebas de funciones puras (pytest)
 
 Navegación y filtros en la barra lateral; sólo se ejecuta la página abierta.
 El período (mes, trimestre T1–T4, semestre S1–S2, año o rango de fechas) es el
-mismo en Dashboard, Reporte de consultas, Negocios Bitrix24 y Análisis
-preliminar y se conserva al cambiar de página; Clasificación manual usa sólo el mes.
+mismo en Dashboard, Reporte de consultas, Negocios Bitrix24, Ventas de repuestos
+y Análisis preliminar y se conserva al cambiar de página; Clasificación manual
+usa sólo el mes. Se listan los meses con consultas o ventas y el actual.
 
 - **Dashboard** (inicio): 6 KPIs (consultas, % sin interés real, negocios, en
   curso, cerrados, ganados) y 6 gráficos (consultas y negocios por mes, calidad,
@@ -102,6 +106,14 @@ preliminar y se conserva al cambiar de página; Clasificación manual usa sólo 
   etapa (total ⇄ etapas), motivos de baja (torta ⇄ barras), fuentes (sólidas ⇄
   apiladas por etapa), mapa + ranking de provincias (con detalle por localidad), campañas de anuncios
   (total ⇄ por red ⇄ por etapa) y lista de negocios (columna Tipo maquinaria oculta).
+- **Ventas de repuestos**: carga manual en dólares con IVA incluido, una fila por
+  producto y varios productos por venta (teléfono y e-mail opcionales). KPIs
+  (facturación, ventas, ticket promedio, producto estrella), productos
+  (facturación ⇄ unidades), canales (torta ⇄ barras), facturación mes a mes, tabla
+  para editar o eliminar y *Exportar CSV* (`Fecha, Canal, Cliente, Producto,
+  Facturado`). Se guardan en la pestaña `Repuestos_Ventas` del libro destino, que
+  se crea con la primera venta; reintentar un guardado no duplica. La página abre
+  aunque no se puedan leer los reportes del bot.
 - **Clasificación manual**: selección de un reporte y guardado en cola; el
   botón *Sincronizar* de la barra lateral lo escribe en Sheets.
 - **Análisis preliminar**: embudo consultas → derivadas → cotizadas → ganadas

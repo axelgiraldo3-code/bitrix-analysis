@@ -8,7 +8,7 @@ descargar la imagen en SVG.
 from __future__ import annotations
 
 import html
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 
 from .branding import COTEAR_BLUE, COTEAR_GRAY
 
@@ -247,11 +247,13 @@ def donut(
     width: int = 520,
     height: int = 380,
     label_width: int = 150,
+    fmt: Callable[[float], str] | None = None,
 ) -> dict:
     """Torta con agujero: porcentaje dentro de cada porción y leyenda vertical
     a la derecha (los nombres largos bajan de renglón). ``width``/``height``
     aproximan el tamaño en px de la tarjeta: con eso se calculan el centro y
-    el radio en %, así la torta escala igual en pantalla y en la descarga."""
+    el radio en %, así la torta escala igual en pantalla y en la descarga.
+    ``fmt``: cómo escribir el valor en el tooltip (ej. importes)."""
     # El % se calcula acá con 1 decimal: valores iguales muestran el mismo %
     # (ECharts reparte el redondeo para sumar 100 y da 14.28 % / 14.29 %).
     total = float(sum(values)) or 1.0
@@ -265,7 +267,7 @@ def donut(
                 "itemStyle": {"color": c},
                 # Sin borde: ECharts le pone uno blanco a la etiqueta y el % no se lee
                 "label": {"color": label_color(c), "formatter": pct, "textBorderWidth": 0},
-                "tooltip": {"formatter": f"{html.escape(str(n))}<br/>{_num(v)} ({pct})"},
+                "tooltip": {"formatter": f"{html.escape(str(n))}<br/>{(fmt or _num)(v)} ({pct})"},
             }
         )
     # Espacio libre a la izquierda de la leyenda: ahí va la torta, centrada
@@ -317,10 +319,12 @@ def hbar(
     unit: str = "",
     label_width: int = 150,
     total: float | None = None,
+    fmt: Callable[[float], str] | None = None,
 ) -> dict:
     """Barras horizontales ordenadas de mayor (arriba) a menor. Etiqueta: %
     sobre el total; tooltip: cantidad y %. ``total``: base del % cuando sólo se
-    dibujan las principales (si falta, la suma de las barras)."""
+    dibujan las principales (si falta, la suma de las barras). ``fmt``: cómo
+    escribir el valor en el tooltip (ej. importes)."""
     if isinstance(colors, str):
         colors = [colors] * len(names)
     rows = list(zip(names, values, colors))[::-1]  # ECharts dibuja de abajo hacia arriba
@@ -333,7 +337,9 @@ def hbar(
                 "value": float(v),
                 "itemStyle": {"color": c},
                 "label": {"formatter": pct},
-                "tooltip": {"formatter": f"{html.escape(str(n))}<br/>{_num(v)}{unit} ({pct})"},
+                "tooltip": {
+                    "formatter": f"{html.escape(str(n))}<br/>{(fmt or _num)(v)}{unit} ({pct})"
+                },
             }
         )
     return {
@@ -453,10 +459,13 @@ def timeseries(
     kind: str = "line",
     y_name: str = "",
     width: int = 900,
+    fmt: Callable[[float], str] | None = None,
 ) -> dict:
     """Evolución en el tiempo: líneas o columnas agrupadas (no apiladas).
     ``series`` = [(nombre, valores, color), ...]. Un valor ``None`` (sin datos)
-    queda como hueco."""
+    queda como hueco. ``fmt``: cómo escribir los valores (ej. importes); en ese
+    caso el tooltip es por punto y el eje va sin números, porque las plantillas
+    de ECharts no admiten el formato en español."""
     out = []
     for name, values, color in series:
         item: dict = {
@@ -492,8 +501,22 @@ def timeseries(
                     "fontSize": 11,
                 },
             )
+        if fmt is not None:
+            item["label"]["show"] = len(categories) <= 14
+            item["data"] = [
+                "-"
+                if v is None
+                else {
+                    "value": float(v),
+                    "label": {"formatter": fmt(v)},
+                    "tooltip": {
+                        "formatter": f"{html.escape(str(c))}<br/>{html.escape(str(name))}: {fmt(v)}"
+                    },
+                }
+                for c, v in zip(categories, values)
+            ]
         out.append(item)
-    return {
+    opt = {
         **_base(filename),
         "tooltip": {
             "trigger": "axis",
@@ -519,6 +542,10 @@ def timeseries(
         "yAxis": {**_value_axis(y_name), "minInterval": 1},
         "series": out,
     }
+    if fmt is not None:
+        opt["tooltip"] = {"trigger": "item", "confine": True}
+        opt["yAxis"]["axisLabel"] = {"show": False}
+    return opt
 
 
 def leader_bars(
@@ -710,14 +737,21 @@ def funnel(
 SPARK_UP, SPARK_DOWN, SPARK_FLAT = "#21C354", "#FF4B4B", "#A3A8B4"
 
 
-def sparkline(labels: Sequence[str], values: Sequence, color: str, *, unit: str = "") -> dict:
+def sparkline(
+    labels: Sequence[str],
+    values: Sequence,
+    color: str,
+    *,
+    unit: str = "",
+    fmt: Callable[[float], str] | None = None,
+) -> dict:
     """Mini línea suavizada para un KPI, sin ejes ni descarga. Al pasar el
     mouse: "Jun - 72" / "Jun - 52,5 %". Los meses sin datos (None) quedan
     como hueco. El texto del tooltip va en la categoría del eje (que no se
     ve), porque la plantilla "{c}" mostraría el punto decimal."""
     data = ["-" if v is None else v for v in values]
     tips = [
-        f"{x} - sin datos" if v is None else f"{x} - {_num(v)}{unit}"
+        f"{x} - sin datos" if v is None else f"{x} - {(fmt or _num)(v)}{unit}"
         for x, v in zip(labels, values)
     ]
     return {

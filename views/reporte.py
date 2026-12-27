@@ -254,7 +254,7 @@ def _dia_hora_card(df: pd.DataFrame, slug: str) -> None:
 
 def render() -> None:
     bot_raw = st.session_state["_bot_raw"]
-    period = period_filter(st.session_state["_months_bot"])
+    period = period_filter(st.session_state["_months"])
     if period is None:
         ui.page_header("Reporte de consultas")
         st.info("Elegí un rango válido en la barra lateral.")

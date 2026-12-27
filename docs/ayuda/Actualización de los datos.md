@@ -4,6 +4,7 @@ La aplicación guarda una copia de la información para abrir más rápido. Por 
 |---|---|
 | Consultas de WhatsApp | Sola, cada pocos minutos |
 | Negocios de Bitrix24 y teléfonos usados para clasificar | Al importar el export de Bitrix24 (ver abajo) |
+| Ventas de repuestos | Al guardar cada venta; no pasan por "Cambios pendientes" |
 
 En la barra lateral, bajo "Datos", se indica cuándo se importó Bitrix24 por última vez. Pasados {{dias_bitrix}} días figura como desactualizado.
 
