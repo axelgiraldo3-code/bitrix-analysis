@@ -23,6 +23,13 @@
 - No se puede ver cuántos negocios antiguos siguen abiertos sin movimiento.
 - La información de Bitrix24 es la de la última importación: lo que cambió después no se ve hasta importar un export nuevo. Ver [[Actualización de los datos]].
 
+## Ventas de repuestos
+
+- Sólo figuran las ventas registradas en la página [[Ventas de repuestos]].
+- La cantidad de ventas no coincide necesariamente con las consultas clasificadas como VENTA DE REPUESTOS: una cuenta ventas de todos los canales; la otra, personas que consultaron por WhatsApp. Registrar una venta no cambia la clasificación de la consulta.
+- La consulta previa se reconoce sólo por el teléfono. Si la venta no lo tiene o es otro número, no se detecta.
+- No se incluyen en el Dashboard ni en el informe descargable.
+
 ## Mes en curso
 
 El mes en curso está incompleto, pero se compara con un mes completo. Hasta fin de mes, las diferencias en cantidades tienden a ser negativas; los porcentajes, en cambio, sí se pueden comparar.
