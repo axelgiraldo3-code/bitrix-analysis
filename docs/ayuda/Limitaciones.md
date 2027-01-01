@@ -5,7 +5,7 @@
 - La localidad es la cabecera de la característica (por ejemplo, Rosario para la 341), no la ciudad exacta: los pueblos cercanos que comparten característica se cuentan en la cabecera.
 - El área de interés es la que interpretó el asistente, que no siempre coincide con la necesidad real.
 - Las consultas se agrupan por mes calendario: una persona que escribe el 30 y el 2 cuenta en ambos meses.
-- La hora de cada consulta es la del final de la conversación.
+- La hora de cada consulta es la del primer mensaje. En las anteriores a diciembre de 2026 es la del final de la conversación.
 
 ## Relación entre consultas y negocios
 

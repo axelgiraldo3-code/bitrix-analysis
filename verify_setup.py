@@ -16,7 +16,7 @@ from pathlib import Path
 
 import streamlit as st
 
-from utils import bitrix, cache, sheets
+from utils import bitrix, bot_report, cache, sheets
 
 OK = "✅"
 FAIL = "❌"
@@ -39,6 +39,22 @@ def check(label: str, fn):
         _print(FAIL, label, f"{type(e).__name__}: {e}")
         traceback.print_exc()
         return None
+
+
+def _check_formats(clean) -> None:
+    """Cuántos reportes traen el formato nuevo y si el bot usa algún valor que
+    la app no conoce (quedarían sin clasificar o sin área)."""
+    new = clean[clean["_columna"] != ""]
+    _print(OK if len(new) else WARN, f"Formato nuevo: {len(new)} de {len(clean)} reportes")
+    columns = sorted(set(new["_columna"]) - bot_report.KNOWN_COLUMNS)
+    known = {"", bot_report.SECTOR_LABORAL, bot_report.SECTOR_NO_CORRESPONDE}
+    sectors = sorted(
+        s for s in set(new["_sector"]) - known if cache.area_bucket(s) == cache.AREA_NO_IDENTIFICADA
+    )
+    if columns:
+        _print(WARN, "Columnas del bot desconocidas", ", ".join(columns))
+    if sectors:
+        _print(WARN, "Sectores del bot desconocidos", ", ".join(sectors))
 
 
 def main() -> int:
@@ -79,6 +95,7 @@ def main() -> int:
     if raw is not None:
         clean = check("clean_source", lambda: cache.clean_source(raw))
         if clean is not None:
+            _check_formats(clean)
             unified = check("unify_recent (<2 días)", lambda: cache.unify_recent(clean))
             months = cache.available_year_months(unified) if unified is not None else []
             _print(OK, f"Meses detectados: {months[:6]}")

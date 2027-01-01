@@ -15,6 +15,7 @@ from fake_book import FakeBook
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Selectbox, WidgetState
 from streamlit.util import calc_hash
+from test_bot_report import report
 
 from utils import data, pending, periods, repuestos, sheets
 
@@ -283,6 +284,25 @@ def test_province_detail(fake_io, url_path, key):
     back.click().run()
     assert not at.exception, [e.value for e in at.exception]
     assert f"prov_{key}" not in at.session_state
+
+
+@pytest.mark.parametrize("text, shown", [(report(), True), ("Busca un torno", False)])
+def test_classification_detail(fake_io, monkeypatch, text, shown):
+    """Los datos del reporte aparecen en el detalle sólo con el formato nuevo."""
+    raw = _bot_raw().iloc[:1].copy()
+    raw["resumen_1"] = text
+    monkeypatch.setattr(sheets, "read_source_bot_reports", lambda: raw)
+    data.load_bot.clear()
+    at = _open("clasificacion")
+    at.session_state["picker_table"] = {"selection": {"rows": [0], "columns": [], "cells": []}}
+    at.run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert at.text_area[0].value
+    tables = [t.value for t in at.table]
+    assert bool(tables) == shown
+    if shown:
+        assert "Torno paralelo" in tables[0]["Valor"].tolist()
+    data.load_bot.clear()
 
 
 # --- Dashboard ------------------------------------------------------------------
