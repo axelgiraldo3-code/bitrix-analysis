@@ -89,10 +89,11 @@ def _kpis(cur: dict, prev: dict | None, vs: str, trend: dict[str, list]) -> None
         **t("vida"),
         help=(
             f"Días promedio entre la creación y el cierre (último movimiento) de "
-            f"los {cur['n_vida']} negocios cerrados del período, ganados y perdidos."
+            f"los {cur['n_vida']} negocios creados y cerrados dentro del período, "
+            "ganados y perdidos."
         )
         if cur["vida"] is not None
-        else "Sin negocios cerrados con fechas válidas",
+        else "Ningún negocio se creó y se cerró dentro del período",
     )
 
 
@@ -253,8 +254,7 @@ def _maquina_card(b: pd.DataFrame, label: str) -> None:
 
 @st.fragment
 def _motivos_card(b: pd.DataFrame, label: str) -> None:
-    perdidos = b[b["Motivo de baja"].astype(str).str.strip() != ""]
-    motivos = perdidos["Motivo de baja"].astype(str).str.strip().value_counts().reset_index()
+    motivos = metrics.lost_reasons(b).value_counts().reset_index()
     motivos.columns = ["Motivo", "Cantidad"]
     motivos["%"] = (
         (motivos["Cantidad"] / motivos["Cantidad"].sum() * 100).round(1)
@@ -505,8 +505,8 @@ def render() -> None:
         return
 
     _kpis(
-        metrics.deal_stats(b),
-        metrics.deal_stats(prev_b) if prev_b is not None else None,
+        metrics.deal_stats(b, end),
+        metrics.deal_stats(prev_b, p_end) if prev_b is not None else None,
         f"vs. {prev_short}",
         metrics.deal_trends(monthly, trend_months),
     )

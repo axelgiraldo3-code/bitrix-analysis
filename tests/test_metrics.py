@@ -65,6 +65,38 @@ def test_deal_stats():
     assert s["motivo"].tolist() == ["Precio alto", "Precio alto"]
 
 
+def test_deal_life_only_counts_closings_within_the_period():
+    """Cerrados y ganados siguen contando la etapa actual; la vida, sólo lo que
+    se cerró hasta el fin del período (ese día incluido)."""
+    b = _deals(
+        [
+            ("Cerrado Ganado", "2026-10-21", "2026-10-31", "RRSS", ""),
+            ("Cerrado Ganado", "2026-10-05", "2026-12-20", "RRSS", ""),
+        ]
+    )
+    s = metrics.deal_stats(b, date(2026, 10, 31))
+    assert (s["cerrados"], s["ganados"], s["vida"], s["n_vida"]) == (2, 2, 10.0, 1)
+
+
+def test_deal_life_trend_uses_the_end_of_each_month(monkeypatch):
+    b = _deals([("Cerrado Ganado", "2026-11-05", "2026-12-20", "Email", "")])
+    monkeypatch.setattr(data, "deals_created_between", lambda s, e: (b, {}, []))
+    _, _, monthly, months, _, _ = data.deals_with_previous("Mes", *DIC, *NOV)
+    nov = monthly[months.index("2026-11")]
+    assert (nov["cerrados"], nov["vida"]) == (1, None)
+
+
+def test_lost_reasons_only_from_lost_deals():
+    b = _deals(
+        [
+            ("Cerrado Perdido", "2026-10-01", "2026-10-02", "RRSS", "Precio alto"),
+            ("Cerrado Perdido", "2026-10-01", "2026-10-02", "RRSS", " "),
+            ("En negociación", "2026-10-01", "2026-10-02", "RRSS", "Precio alto"),  # reabierto
+        ]
+    )
+    assert metrics.lost_reasons(b).tolist() == ["Precio alto"]
+
+
 def test_deal_stats_empty():
     for empty in (None, pd.DataFrame()):
         s = metrics.deal_stats(empty)

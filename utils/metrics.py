@@ -4,10 +4,13 @@ Una sola definición de cada KPI: las usan Reporte de consultas y Negocios
 Bitrix24, así el mismo indicador da el mismo número en todas las páginas.
 
 * Consultas: ``class_counts``, ``pct_sin_interes`` y ``bot_trends``.
-* Negocios: ``canonicalize_deals``, ``deal_stats`` y ``deal_trends``.
+* Negocios: ``canonicalize_deals``, ``deal_stats``, ``lost_reasons`` y
+  ``deal_trends``.
 """
 
 from __future__ import annotations
+
+from datetime import date
 
 import pandas as pd
 
@@ -72,8 +75,24 @@ def canonicalize_deals(df: pd.DataFrame | None) -> pd.DataFrame | None:
     return df
 
 
-def deal_stats(b: pd.DataFrame | None) -> dict:
-    """Valores de los KPI de un conjunto de negocios (vacío → ceros/None)."""
+def _stage_masks(b: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """(ganados, perdidos) según la etapa actual."""
+    etapas = b["Etapa"].astype(str).str.strip().str.lower()
+    return etapas.str.startswith("cerrado ganado"), etapas.str.startswith("cerrado perdido")
+
+
+def lost_reasons(b: pd.DataFrame) -> pd.Series:
+    """Motivos cargados en los negocios perdidos. Uno reabierto puede conservar
+    el motivo en Bitrix, pero ya no es una baja."""
+    motivos = b.loc[_stage_masks(b)[1], "Motivo de baja"].astype(str).str.strip()
+    return motivos[motivos != ""]
+
+
+def deal_stats(b: pd.DataFrame | None, end: date | None = None) -> dict:
+    """Valores de los KPI de un conjunto de negocios (vacío → ceros/None).
+
+    ``end``: fin del período. La vida sólo cuenta los negocios que se cerraron
+    hasta ese día; las cantidades van siempre por la etapa actual."""
     if b is None or b.empty:
         return {
             "n": 0,
@@ -86,11 +105,10 @@ def deal_stats(b: pd.DataFrame | None) -> dict:
             "zona": pd.Series(dtype=str),
             "motivo": pd.Series(dtype=str),
         }
-    etapas = b["Etapa"].astype(str).str.strip().str.lower()
-    ganado = etapas.str.startswith("cerrado ganado")
-    perdido = etapas.str.startswith("cerrado perdido")
+    ganado, perdido = _stage_masks(b)
     cerrado = ganado | perdido
-    vidas = (b.loc[cerrado, "_mov_dt"] - b.loc[cerrado, "_cre_dt"]).dt.days.dropna()
+    en_periodo = cerrado if end is None else cerrado & (b["_mov_dt"] <= pd.Timestamp(end))
+    vidas = (b.loc[en_periodo, "_mov_dt"] - b.loc[en_periodo, "_cre_dt"]).dt.days.dropna()
     vidas = vidas[vidas >= 0]
     return {
         "n": len(b),
