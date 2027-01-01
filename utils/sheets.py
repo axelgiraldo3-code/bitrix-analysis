@@ -383,6 +383,19 @@ def write_bitrix_months(tabs: dict[str, pd.DataFrame]) -> list[str]:
     return sorted(tabs)
 
 
+def read_all_bitrix() -> pd.DataFrame:
+    """Negocios de todas las pestañas ``YYYY-MM_Bitrix``, uno por ID y sin caché:
+    lo que dejó la última importación."""
+    titles = [ws.title for ws in _with_retry(lambda: _open_dest().worksheets())]
+    months = sorted(m.group(1) for t in titles if (m := _BITRIX_TAB.match(t)))
+    frames = [df for df in _read_batch(tuple(months), "Bitrix").values() if not df.empty]
+    if not frames:
+        return pd.DataFrame(columns=BITRIX_HEADERS)
+    df = pd.concat(frames, ignore_index=True)
+    df = df[df["ID negocio"].astype(str).str.strip() != ""]
+    return df.drop_duplicates("ID negocio", keep="last").reset_index(drop=True)
+
+
 def _col_letter(n: int) -> str:
     s = ""
     while n:

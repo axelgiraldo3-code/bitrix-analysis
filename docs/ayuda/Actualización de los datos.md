@@ -15,11 +15,19 @@ Bitrix24 ya no permite que la aplicación lea los negocios directamente, así qu
 1. En Bitrix24, entrar en CRM › Negociaciones, pipeline de venta de máquinas, vista de lista.
 2. Quitar los filtros para que aparezcan todos los negocios, incluidos los cerrados.
 3. En el menú de configuración de la lista, elegir "Exportar a CSV" con todos los campos (también los del contacto).
-4. En la aplicación, presionar "Importar export de Bitrix", subir el archivo y, después de revisar el resumen, presionar "Importar".
+4. En la aplicación, presionar "Importar export de Bitrix", subir el archivo y, después de revisar la comparación, presionar "Importar".
 
 El archivo se sube tal como lo descarga Bitrix24, sin abrirlo antes en Excel: Excel corta los teléfonos y deja de reconocerse a quién pertenecen.
 
 Cada importación actualiza los negocios de todos los meses con su situación actual y la lista de teléfonos que se usa para clasificar las consultas como DERIVADO A BITRIX. Sólo se toman los negocios de venta de máquinas; los de repuestos o mantenimiento cargados en el mismo pipeline no se cuentan.
+
+### Comparación antes y después
+
+Antes de importar se compara el archivo con los negocios que ya están en la aplicación: cuántos había, cuántos quedan, cuántos son nuevos, cuántos faltan y la diferencia en cada etapa.
+
+Si faltan negocios, se muestra la lista y hay que confirmar para poder importar. Lo habitual es que el archivo se haya exportado con filtros: en ese caso conviene cerrar la ventana y exportarlo de nuevo sin ellos. Si esos negocios se eliminaron en Bitrix24, se puede confirmar.
+
+Al terminar, la aplicación vuelve a leer lo guardado e indica si coincide con el archivo.
 
 ## Otros botones
 

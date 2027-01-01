@@ -292,3 +292,59 @@ def test_write_bitrix_months_batches_and_clears(monkeypatch):
     assert by_range["'2026-09_Bitrix'!A1"] == [sheets.BITRIX_HEADERS]
     assert by_range["'2026-11_Bitrix'!A1"][1][0] == "1"
     assert len(by_range["'2026-11_Bitrix'!A1"][1]) == len(sheets.BITRIX_HEADERS)
+
+
+# --- Recuento antes y después ------------------------------------------------------
+def _tab(rows) -> pd.DataFrame:
+    return pd.DataFrame(rows, columns=["ID negocio", "Etapa"]).reindex(
+        columns=[*bitrix.DEAL_COLUMNS_OUT], fill_value=""
+    )
+
+
+def test_compare_deals():
+    before = _tab([("1", "Pendiente de cotizar"), ("2", "En negociación"), ("3", "Etapa vieja")])
+    after = _tab([("1", "Cerrado Ganado"), ("2", "En negociación"), ("4", "En negociación")])
+    d = bitrix.compare_deals(before, after)
+    assert (d["antes"], d["despues"], d["nuevos"], d["cambian"]) == (3, 3, 1, 1)
+    assert d["faltan"]["ID negocio"].tolist() == ["3"]
+    assert d["etapas"].values.tolist() == [
+        ["Pendiente de cotizar", 1, 0, -1],
+        ["En negociación", 1, 2, 1],
+        ["Cerrado Ganado", 0, 1, 1],
+        ["Etapa vieja", 1, 0, -1],
+        ["Total", 3, 3, 0],
+    ]
+
+
+def test_compare_with_nothing_imported(deals):
+    empty = pd.DataFrame(columns=bitrix.DEAL_COLUMNS_OUT)
+    d = bitrix.compare_deals(empty, bitrix.importable(deals))
+    assert (d["antes"], d["despues"], d["nuevos"], d["cambian"]) == (0, 4, 4, 0)
+    assert d["faltan"].empty
+
+
+def test_importable_skips_repeated_and_undated(deals):
+    undated = deals.iloc[:1].assign(**{"ID negocio": "999", "_created": pd.NaT, "_moved": pd.NaT})
+    assert len(bitrix.importable(pd.concat([deals, deals, undated]))) == len(deals)
+
+
+def test_read_all_bitrix_joins_the_months(monkeypatch, deals):
+    """Lo que se escribe y se vuelve a leer coincide con el archivo."""
+    from utils import sheets
+
+    sh = _FakeSheet(["_meta", "2026-10_Bot", "2026-11_Bitrix", "2026-10_Bitrix", "2026-08_Bitrix"])
+    months = [t[:7] for t in ("2026-08_", "2026-10_", "2026-11_")]
+    tabs = {f"'{m}_Bitrix'": bitrix.month_activity(deals, m) for m in months}
+
+    def values(ranges):
+        rows = [
+            [sheets.BITRIX_HEADERS, *tabs[r][sheets.BITRIX_HEADERS].values.tolist()] for r in ranges
+        ]
+        return {"valueRanges": [{"values": r} for r in rows]}
+
+    sh.values_batch_get = values
+    monkeypatch.setattr(sheets, "_open_dest", lambda: sh)
+    saved = sheets.read_all_bitrix()
+    assert sorted(saved["ID negocio"]) == ["101", "60", "90"]  # el 90 está en dos meses
+    d = bitrix.compare_deals(saved, bitrix.importable(deals))
+    assert (d["cambian"], len(d["faltan"]), d["nuevos"]) == (0, 0, 1)  # falta septiembre

@@ -16,6 +16,7 @@ import unicodedata
 
 import pandas as pd
 
+from .branding import BITRIX_STAGE_ORDER
 from .machinery import classify_machinery
 from .phone_ar import format_ar, significant_ar
 
@@ -272,6 +273,43 @@ def activity_months(deals: pd.DataFrame) -> list[str]:
         return []
     months = set(_ym(deals["_created"])) | set(_ym(deals["_moved"]))
     return sorted(m for m in months if m)
+
+
+def importable(deals: pd.DataFrame) -> pd.DataFrame:
+    """Negocios que llegan a alguna pestaña del mes, sin repetir el ID. Uno sin
+    fecha de creación ni de movimiento no entra en ninguna."""
+    dated = deals[deals["_created"].notna() | deals["_moved"].notna()]
+    return dated.drop_duplicates("ID negocio")
+
+
+MISSING_COLUMNS = ["ID negocio", "Nombre negocio", "Cliente", "Etapa", "Fecha creacion"]
+
+
+def compare_deals(before: pd.DataFrame, after: pd.DataFrame) -> dict:
+    """Recuento de negocios (un ID por fila) entre dos importaciones.
+
+    ``antes`` y ``despues``: cantidades; ``nuevos``: sólo en ``after``;
+    ``cambian``: en ambas, con otra etapa; ``faltan``: los que estaban en
+    ``before`` y no en ``after``; ``etapas``: [Etapa | Antes | Después |
+    Diferencia] en el orden del pipeline, con total."""
+    old = before.set_index("ID negocio")["Etapa"]
+    new = after.set_index("ID negocio")["Etapa"]
+    both = old.index.intersection(new.index)
+    counts = pd.DataFrame({"Antes": old.value_counts(), "Después": new.value_counts()})
+    counts = counts.fillna(0).astype(int)
+    order = [e for e in BITRIX_STAGE_ORDER if e in counts.index]
+    counts = counts.reindex(order + sorted(set(counts.index) - set(order)))
+    counts.loc["Total"] = [len(old), len(new)]
+    counts["Diferencia"] = counts["Después"] - counts["Antes"]
+    missing = before[~before["ID negocio"].isin(new.index)]
+    return {
+        "antes": len(old),
+        "despues": len(new),
+        "nuevos": len(new.index.difference(old.index)),
+        "cambian": int((old[both] != new[both]).sum()),
+        "faltan": missing[MISSING_COLUMNS].reset_index(drop=True),
+        "etapas": counts.rename_axis("Etapa").reset_index(),
+    }
 
 
 def month_activity(deals: pd.DataFrame, year_month: str) -> pd.DataFrame:

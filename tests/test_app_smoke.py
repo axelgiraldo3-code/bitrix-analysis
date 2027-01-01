@@ -16,6 +16,7 @@ from fake_book import FakeBook
 from streamlit.testing.v1 import AppTest
 from streamlit.testing.v1.element_tree import Selectbox, WidgetState
 from streamlit.util import calc_hash
+from test_bitrix import _csv as export_csv
 from test_bot_report import report
 
 from utils import data, pending, periods, repuestos, sheets
@@ -179,6 +180,7 @@ def fake_io(monkeypatch, tmp_path):
         sheets, "read_months_batch", lambda yms, kind: {ym: _month_tab(ym, kind) for ym in yms}
     )
     monkeypatch.setattr(sheets, "get_last_bitrix_import", lambda: datetime.now())
+    monkeypatch.setattr(sheets, "read_all_bitrix", lambda: _bitrix_month(_YM))
     index = _bitrix_month(_YM)
     index["_phone_sig"] = index["Telefono"].str.replace(r"\D", "", regex=True).str[-10:]
     index["Negocio"] = index["Nombre negocio"]
@@ -219,6 +221,81 @@ def test_import_dialog_opens(fake_io):
     at.run()
     next(b for b in at.button if b.label == "Importar export de Bitrix").click().run()
     assert not at.exception, [e.value for e in at.exception]
+    assert at.get("file_uploader")
+
+
+@pytest.fixture
+def bitrix_tabs(fake_io, monkeypatch):
+    """Lo importado en la planilla, en memoria: {mes: negocios}. Empieza con el
+    negocio 80, que también está en el archivo, y el 55, que no."""
+    old = pd.DataFrame(
+        [["80", "Láser", "Pendiente de cotizar"], ["55", "Torno", "Cerrado Ganado"]],
+        columns=["ID negocio", "Nombre negocio", "Etapa"],
+    )
+    tabs = {"2026-09": old.reindex(columns=sheets.BITRIX_HEADERS, fill_value="")}
+
+    def write(new):
+        tabs.clear()
+        tabs.update(new)
+        return sorted(new)
+
+    monkeypatch.setattr(sheets, "write_bitrix_months", write)
+    monkeypatch.setattr(
+        sheets,
+        "read_all_bitrix",
+        lambda: pd.concat(tabs.values()).drop_duplicates("ID negocio", keep="last"),
+    )
+    data.imported_deals.clear()
+    yield tabs
+    data.imported_deals.clear()
+
+
+def _upload(raw: bytes) -> AppTest:
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.button(key="bitrix_import_open").click().run()
+    at.get("file_uploader")[0].set_value(("export.csv", raw, "text/csv")).run()
+    assert not at.exception, [e.value for e in at.exception]
+    return at
+
+
+def _counts(at: AppTest) -> list[str]:
+    values = {m.label: m.value for m in at.metric}
+    return [values[k] for k in ("Antes", "Después", "Nuevos", "Faltan")]
+
+
+def test_import_compares_confirms_and_verifies(bitrix_tabs):
+    at = _upload(export_csv())
+    assert _counts(at) == ["2", "4", "3", "1"]
+    run = at.button(key="bitrix_import_run")
+    assert run.disabled and any("Falta 1 negocio" in w.value for w in at.warning)
+    at.checkbox(key="bitrix_import_ok").check().run()
+    at.button(key="bitrix_import_run").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("tiene los 4 negocios" in s.value for s in at.success)
+    assert _counts(at) == ["2", "4", "3", "1"]  # el antes y después sigue a la vista
+    at.button(key="bitrix_import_done").click().run()
+    assert not at.success and not at.get("file_uploader")
+
+
+def test_import_reports_what_was_not_saved(bitrix_tabs, monkeypatch):
+    """Si la planilla no quedó como el archivo, lo dice."""
+    monkeypatch.setattr(sheets, "write_bitrix_months", lambda new: sorted(new))
+    at = _upload(export_csv())
+    at.checkbox(key="bitrix_import_ok").check().run()
+    at.button(key="bitrix_import_run").click().run()
+    assert any("no quedó igual" in e.value for e in at.error) and not at.success
+
+
+def test_import_without_previous_read_asks_to_confirm(bitrix_tabs, monkeypatch):
+    def boom():
+        raise ConnectionError("corte de red")
+
+    monkeypatch.setattr(sheets, "read_all_bitrix", boom)
+    at = _upload(export_csv())
+    assert at.button(key="bitrix_import_run").disabled
+    at.checkbox(key="bitrix_import_blind").check().run()
+    at.button(key="bitrix_import_run").click().run()
+    assert any("no se pudo volver a leer" in w.value for w in at.warning)
 
 
 @pytest.mark.parametrize("url_path", ["dashboard", "reporte", "negocios", "repuestos", "analisis"])
