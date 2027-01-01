@@ -35,7 +35,9 @@ cargan desde el export CSV de negociaciones. Cada importación regenera la
 pestaña `YYYY-MM_Bitrix` de todos los meses con actividad (negocios creados o
 con cambio de etapa ese mes, con su estado actual) y el índice
 `_bitrix_telefonos`, en pocos pedidos a Sheets. Sólo se toman los negocios del
-pipeline Venta de máquinas con tipo "Ventas de maquinas". Para revisar un
+pipeline Venta de máquinas con tipo "Ventas de maquinas". Antes de importar se
+compara el archivo con lo ya importado (si faltan negocios, hay que confirmarlo)
+y después se relee la planilla para verificar que coincida. Para revisar un
 export sin importarlo: `python verify_setup.py export.csv`.
 
 ## Estructura
@@ -51,6 +53,7 @@ views/
   clasificacion.py          Página "Clasificación manual"
   analisis.py               Página "Análisis preliminar" (embudo e informe del período)
   ayuda.py                  Página "Ayuda": muestra las notas de docs/ayuda/
+  importar.py               Diálogo "Importar export de Bitrix": comparación, importación y verificación
   common.py                 Filtros de período y de mes, tarjeta de provincias (mapa + ranking)
 utils/
   data.py                   Carga con caché (bot, Bitrix, índice) y armado del mes / período

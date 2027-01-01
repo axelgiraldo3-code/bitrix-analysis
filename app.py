@@ -13,11 +13,19 @@ from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
 
-import pandas as pd
 import streamlit as st
 
 from utils import cache, data, pending, periods, sheets, ui
-from views import analisis, ayuda, clasificacion, dashboard, negocios, reporte, repuestos
+from views import (
+    analisis,
+    ayuda,
+    clasificacion,
+    dashboard,
+    importar,
+    negocios,
+    reporte,
+    repuestos,
+)
 
 st.set_page_config(
     page_title="COTEAR · Informe de Actividad Comercial",
@@ -148,54 +156,6 @@ def _sync_pending() -> None:
         st.sidebar.error(f"Error al sincronizar (la cola queda intacta): {e}")
 
 
-@st.dialog("Importar export de Bitrix", width="medium")
-def bitrix_import_dialog() -> None:
-    st.markdown(
-        "En Bitrix24: **CRM › Negociaciones**, pipeline *Venta de máquinas*, vista de "
-        "lista **sin filtros** (incluidas las cerradas) › :material/settings: › "
-        "**Exportar a CSV** con "
-        "todos los campos. Subí el archivo tal cual, **sin abrirlo en Excel** (corta "
-        "los teléfonos)."
-    )
-    up = st.file_uploader("Archivo CSV", type=["csv"], key="bitrix_export_file")
-    if up is None:
-        return
-    try:
-        deals, warns, total = data.parse_bitrix_export(up.getvalue())
-    except Exception as e:
-        st.error(f"No se pudo leer el archivo: {e}")
-        return
-    for w in warns:
-        st.warning(w)
-    if deals.empty:
-        st.error("El archivo no tiene negocios de venta de máquinas.")
-        return
-    first = deals["_created"].min()
-    since = f" (creados desde el {first:%d-%m-%y})" if pd.notna(first) else ""
-    st.markdown(
-        f"**{len(deals)} negocios de venta de máquinas** de {total} filas{since}. "
-        "Los demás tipos de negociación (repuestos, mantenimiento) no se importan."
-    )
-    st.dataframe(
-        deals["Etapa"].value_counts().rename_axis("Etapa").reset_index(name="Negocios"),
-        hide_index=True,
-        width="stretch",
-    )
-    if st.button("Importar", icon=":material/upload:", type="primary", width="stretch"):
-        try:
-            with st.spinner("Guardando en Google Sheets…"):
-                written = data.import_bitrix_export(deals)
-        except Exception as e:
-            st.error(f"No se pudo guardar en Google Sheets: {e}")
-            return
-        st.cache_data.clear()
-        st.toast(
-            f"Bitrix importado: {len(deals)} negocios en {len(written)} meses.",
-            icon=":material/check_circle:",
-        )
-        st.rerun()
-
-
 with st.sidebar:
     st.divider()
     st.markdown("### Cambios pendientes")
@@ -244,16 +204,19 @@ with st.sidebar:
         )
     else:
         st.caption(":material/cloud_off: Bitrix: sin importar")
-    if st.button(
+    st.button(
         "Importar export de Bitrix",
         icon=":material/upload_file:",
         type="primary",
         width="stretch",
+        key="bitrix_import_open",
         help="Sube el CSV de negociaciones exportado de Bitrix24: actualiza los "
         "negocios de todos los meses y el índice de teléfonos.",
-    ):
-        bitrix_import_dialog()
+        on_click=importar.open_dialog,
+    )
     if st.button("Limpiar caché", width="stretch"):
         st.cache_data.clear()
         data.forget_session_data()
         st.rerun()
+
+importar.render()

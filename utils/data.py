@@ -161,6 +161,26 @@ def parse_bitrix_export(raw: bytes) -> tuple[pd.DataFrame, list[str], int]:
     return bitrix.normalize_export(raw_df), bitrix.export_warnings(raw_df), len(raw_df)
 
 
+@st.cache_data(ttl=300, show_spinner="Leyendo los negocios ya importados…")
+def imported_deals() -> pd.DataFrame:
+    return sheets.read_all_bitrix()
+
+
+def importable_count(deals: pd.DataFrame) -> int:
+    return len(bitrix.importable(deals))
+
+
+def compare_import(deals: pd.DataFrame) -> dict:
+    """Antes de importar: lo que hay en la planilla contra el archivo."""
+    return bitrix.compare_deals(imported_deals(), bitrix.importable(deals))
+
+
+def verify_import(deals: pd.DataFrame) -> dict:
+    """Después de importar: relee la planilla (sin caché) y la compara con el
+    archivo. Si quedó bien, no hay diferencias."""
+    return bitrix.compare_deals(sheets.read_all_bitrix(), bitrix.importable(deals))
+
+
 def import_bitrix_export(deals: pd.DataFrame) -> list[str]:
     """Escribe en Sheets lo que antes traía la API: una pestaña
     ``YYYY-MM_Bitrix`` por cada mes con actividad (negocios creados o movidos
