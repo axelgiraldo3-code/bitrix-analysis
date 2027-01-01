@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import zlib
+
 import pandas as pd
 import streamlit as st
 
@@ -9,6 +11,19 @@ from utils import bot_report, cache, data, pending, periods, ui
 from utils.branding import CLASSIFICATION_OPTIONS
 from utils.styling import style_bot_table
 from views.common import month_filter
+
+
+def _cell(text: str) -> str:
+    """Texto para una celda de la tabla Markdown: un "|" o un salto de línea en
+    un nombre de WhatsApp la desarma."""
+    return " ".join(str(text).split()).replace("|", "\\|") or "—"
+
+
+def _table_key(month_df: pd.DataFrame) -> str:
+    """Depende de las filas: la selección se guarda por posición y, con otras
+    filas, quedaría elegido otro contacto."""
+    rows = "|".join(month_df["Fecha"] + month_df["Numero"])
+    return f"picker_{zlib.crc32(rows.encode())}"
 
 
 @st.fragment
@@ -27,9 +42,10 @@ def _body(month_df: pd.DataFrame) -> None:
             height=min(38 * (len(picker_df) + 1) + 3, 420),
             on_select="rerun",
             selection_mode="single-row",
-            key="picker_table",
+            key=_table_key(month_df),
         )
     sel_rows = event.selection.rows if event.selection else []
+    sel_rows = [i for i in sel_rows if i < len(month_df)]
     if not sel_rows:
         st.info("Elegí una fila de la tabla para ver el detalle.", icon=":material/touch_app:")
         return
@@ -48,7 +64,7 @@ def _body(month_df: pd.DataFrame) -> None:
                 f"""
 | Número | Nombre | Fecha | Área de interés |
 |---|---|---|---|
-| **{row["Numero"]}** | {row["Nombre"] or "—"} | {row["Fecha"]} | {row["Area de interes"] or "—"} |
+| **{row["Numero"]}** | {_cell(row["Nombre"])} | {row["Fecha"]} | {_cell(row["Area de interes"])} |
 """
             )
         with cls_col:
@@ -56,7 +72,9 @@ def _body(month_df: pd.DataFrame) -> None:
                 "Clasificación interna",
                 CLASSIFICATION_OPTIONS,
                 index=default_idx,
-                key=f"class_select_{row['Numero']}",
+                # Con la clasificación en la key, al quitar el cambio de la cola
+                # o descartarlo el desplegable vuelve a la anterior
+                key=f"class_select_{row['Numero']}_{row['Fecha']}_{current_class}",
             )
         with btn_col:
             if st.button(
@@ -77,10 +95,9 @@ def _body(month_df: pd.DataFrame) -> None:
                 st.toast(f"En cola: {row['Numero']} → {new_class}", icon=":material/inbox:")
                 st.rerun(scope="app")
 
-        num_key = str(row["Numero"])
-        if num_key in pending.get():
-            if st.button("Quitar de la cola", key=f"unqueue_{num_key}"):
-                pending.remove([num_key])
+        if pending.has(row["Numero"], row["Fecha"]):
+            if st.button("Quitar de la cola", key=f"unqueue_{row['Numero']}"):
+                pending.remove(row["Numero"], row["Fecha"])
                 st.rerun(scope="app")
 
         details = [(label, row[col]) for col, label in bot_report.DETAIL_FIELDS.items() if row[col]]

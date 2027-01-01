@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
-
 import pandas as pd
 import streamlit as st
 
@@ -500,6 +498,8 @@ def render() -> None:
     for w in warns:
         st.warning(w)
 
+    if all(sources.get(m) == "error" for m in period.months):
+        return  # sin lectura no es "0 negocios": queda sólo el aviso
     if b.empty:
         st.info("No hay negocios de Bitrix creados en este período.")
         return
@@ -512,7 +512,7 @@ def render() -> None:
     )
 
     # Los meses que todavía no empezaron no se dibujan (quedarían en 0)
-    today = datetime.now().date()
+    today = periods.now_ar().date()
     period_months = periods.year_months_spanning(start, min(end, today))
     if len(period_months) > 1:
         ui.section("Evolución del período")

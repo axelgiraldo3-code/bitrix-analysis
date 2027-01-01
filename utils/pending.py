@@ -1,7 +1,9 @@
 """Cola de cambios de clasificación pendientes de sincronizar a Sheets.
 
 - Fuente de verdad en la sesión: st.session_state["pending_changes"]
-  (dict {Numero: {"Fecha", "Nombre", "Clasificacion interna", "ts"}}).
+  (dict {"Numero|MM-YY": {"Numero", "Fecha", "Nombre", "Clasificacion interna",
+  "ts"}}). La clave lleva el mes: el mismo contacto puede consultar en varios y
+  cada mes se clasifica por separado.
 - Red de seguridad en disco: data/pending_changes.json. Se escribe en cada
   add/remove/clear para poder recuperar la cola si el proceso muere antes
   de que el usuario haga "Sincronizar".
@@ -14,15 +16,22 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
 from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
+from .periods import now_ar
+
 PENDING_FILE = Path("data") / "pending_changes.json"
 _STATE_KEY = "pending_changes"
 _LOADED_KEY = "_pending_loaded_from_disk"
+_RECOVERED_KEY = "_pending_recovered"
+
+
+def _key(numero: str, fecha: str) -> str:
+    """Clave de un contacto en el mes de ``fecha`` ("DD-MM-YY")."""
+    return f"{str(numero).strip()}|{str(fecha or '').strip()[3:]}"
 
 
 # ---------------------------------------------------------------------------
@@ -36,12 +45,14 @@ def _read_disk() -> dict[str, dict]:
             data = json.load(f)
         if not isinstance(data, dict):
             return {}
-        # Filtrar entradas malformadas
-        return {
-            str(k): v
-            for k, v in data.items()
-            if isinstance(v, dict) and "Clasificacion interna" in v
-        }
+        out = {}
+        for k, v in data.items():
+            if not isinstance(v, dict) or "Clasificacion interna" not in v:
+                continue  # entrada malformada
+            # Una cola de una versión anterior trae sólo el número como clave
+            numero = str(v.get("Numero") or k)
+            out[_key(numero, v.get("Fecha", ""))] = {**v, "Numero": numero}
+        return out
     except (json.JSONDecodeError, OSError):
         return {}
 
@@ -68,45 +79,55 @@ def get() -> dict[str, dict]:
     return st.session_state[_STATE_KEY]
 
 
-def load_from_disk_once() -> dict[str, dict]:
+def load_from_disk_once() -> int:
     """Levanta la cola del disco a session_state una sola vez por sesión.
 
-    Devuelve los ítems que estaban en disco (para poder mostrarlos al usuario
-    en un diálogo de confirmación). En corridas subsiguientes devuelve {}.
-    """
-    if st.session_state.get(_LOADED_KEY):
-        return {}
-    st.session_state[_LOADED_KEY] = True
-    disk = _read_disk()
-    if disk:
+    Devuelve cuántos cambios se recuperaron de una sesión anterior, mientras
+    no se decida qué hacer con ellos (``keep_recovered`` o ``clear``)."""
+    if not st.session_state.get(_LOADED_KEY):
+        st.session_state[_LOADED_KEY] = True
+        disk = _read_disk()
         # Fusionar con lo que ya haya en session_state (normalmente vacío)
         current = get()
         for k, v in disk.items():
             current.setdefault(k, v)
-    return disk
+        st.session_state[_RECOVERED_KEY] = len(disk)
+    return st.session_state.get(_RECOVERED_KEY, 0)
+
+
+def keep_recovered() -> None:
+    """Los cambios recuperados siguen en la cola, sin volver a avisar."""
+    st.session_state[_RECOVERED_KEY] = 0
 
 
 def add(numero: str, payload: dict) -> None:
-    """Agrega o reemplaza un cambio pendiente por número."""
+    """Agrega o reemplaza el cambio pendiente del contacto en el mes de
+    ``payload["Fecha"]``."""
     p = get()
-    p[str(numero)] = {
+    p[_key(numero, payload.get("Fecha", ""))] = {
         **payload,
-        "ts": datetime.now().isoformat(timespec="seconds"),
+        "Numero": str(numero),
+        "ts": now_ar().isoformat(timespec="seconds"),
     }
     _write_disk(p)
 
 
-def remove(numeros: list[str]) -> None:
-    """Quita entradas por número (post-flush exitoso, o descarte parcial)."""
+def has(numero: str, fecha: str) -> bool:
+    """El contacto tiene un cambio en cola en el mes de ``fecha``."""
+    return _key(numero, fecha) in get()
+
+
+def remove(numero: str, fecha: str) -> None:
+    """Quita el cambio del contacto en el mes de ``fecha``."""
     p = get()
-    for n in numeros:
-        p.pop(str(n), None)
+    p.pop(_key(numero, fecha), None)
     _write_disk(p)
 
 
 def clear() -> None:
     """Vacía toda la cola."""
     st.session_state[_STATE_KEY] = {}
+    keep_recovered()
     _write_disk({})
 
 
@@ -116,16 +137,17 @@ def count() -> int:
 
 def apply_to_df(df: pd.DataFrame) -> pd.DataFrame:
     """Overlay: superpone las clasificaciones pendientes sobre un DataFrame
-    con columnas 'Numero' y 'Clasificacion interna'. Útil para que la UI
-    refleje los cambios en cola aunque todavía no estén en Sheets."""
+    con columnas 'Numero', 'Fecha' y 'Clasificacion interna', para que la UI
+    refleje los cambios en cola aunque todavía no estén en Sheets. Sólo para
+    mostrar: nunca antes de sincronizar el mes."""
     p = get()
-    if not p or df.empty or "Numero" not in df.columns:
+    if not p or df.empty:
         return df
     out = df.copy()
-    for i in out.index:
-        num = str(out.at[i, "Numero"])
-        if num in p:
-            out.at[i, "Clasificacion interna"] = p[num]["Clasificacion interna"]
+    queued = [p.get(_key(n, f)) for n, f in zip(out["Numero"], out["Fecha"])]
+    out["Clasificacion interna"] = [
+        q["Clasificacion interna"] if q else c for q, c in zip(queued, out["Clasificacion interna"])
+    ]
     return out
 
 
@@ -135,10 +157,10 @@ def as_dataframe() -> pd.DataFrame:
     if not p:
         return pd.DataFrame(columns=["Numero", "Nombre", "Fecha", "Clasificacion interna", "ts"])
     rows = []
-    for num, v in p.items():
+    for v in p.values():
         rows.append(
             {
-                "Numero": num,
+                "Numero": v["Numero"],
                 "Nombre": v.get("Nombre", ""),
                 "Fecha": v.get("Fecha", ""),
                 "Clasificacion interna": v.get("Clasificacion interna", ""),

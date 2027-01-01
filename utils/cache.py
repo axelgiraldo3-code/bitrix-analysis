@@ -50,18 +50,32 @@ def area_bucket(area: str | None) -> str:
     return AREA_NO_IDENTIFICADA
 
 
-def _parse_dt(value: str) -> datetime | None:
-    if not value:
+_DT_FORMATS = (
+    "%Y-%m-%d %H:%M:%S",
+    "%Y-%m-%d %H:%M",
+    "%d/%m/%Y %H:%M:%S",
+    "%d/%m/%Y %H:%M",
+    "%d-%m-%Y %H:%M:%S",
+    "%d-%m-%Y %H:%M",
+)
+_ISO_DATE = re.compile(r"\d{4}-")
+
+
+def _parse_dt(value) -> datetime | None:
+    """Fecha y hora del reporte; ``None`` si falta o no se entiende."""
+    text = str(value or "").strip()
+    if not text:
         return None
-    for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%d %H:%M", "%d/%m/%Y %H:%M:%S", "%d-%m-%Y %H:%M:%S"):
+    for fmt in _DT_FORMATS:
         try:
-            return datetime.strptime(str(value).strip(), fmt)
+            return datetime.strptime(text, fmt)
         except ValueError:
             continue
     try:
-        return pd.to_datetime(value, errors="coerce").to_pydatetime()
-    except Exception:
+        dt = pd.to_datetime(text, errors="coerce", dayfirst=not _ISO_DATE.match(text))
+    except (ValueError, OverflowError):
         return None
+    return None if pd.isna(dt) else dt.to_pydatetime().replace(tzinfo=None)
 
 
 def _wa_link_to_digits(link: str) -> str:
@@ -70,6 +84,7 @@ def _wa_link_to_digits(link: str) -> str:
     return only_digits(link)
 
 
+SUMMARY_COLUMNS = ["resumen_1", "resumen_2", "resumen_3", "resumen_4"]
 # Datos que sólo traen los reportes con el formato nuevo
 _REPORT_COLUMNS = ["_sector", "_columna", *bot_report.DETAIL_FIELDS]
 
@@ -110,52 +125,49 @@ def clean_source(raw: pd.DataFrame) -> pd.DataFrame:
         )
 
     raw = bot_report.normalize_layout(raw)
-    dt = raw["fecha_hora"].map(_parse_dt)
-    fecha = [d.strftime("%d-%m-%y") if d else "" for d in dt]
-
+    # Una fila sin fecha queda en NaT: no entra en ningún mes, pero no frena al resto
+    dt = pd.Series(pd.to_datetime([_parse_dt(v) for v in raw["fecha_hora"]]), index=raw.index)
     digits = raw["wa_link"].map(_wa_link_to_digits)
-    numero_fmt = digits.map(format_ar)
-    phone_sig = digits.map(significant_ar)
 
-    nombre = raw["nombre"].fillna("").astype(str).str.strip().replace({"-": ""})
-    area = raw["area_interes"].fillna("").astype(str).str.strip()
-    tipo = raw["tipo_contacto"].fillna("").astype(str).str.strip()
+    def texts(col: str) -> list[str]:
+        return raw[col].fillna("").astype(str).str.strip().tolist()
 
-    # Resumen general: unir los 4 resúmenes por agente con '\n', omitiendo vacíos
-    resumen_cols = [
-        c for c in ["resumen_1", "resumen_2", "resumen_3", "resumen_4"] if c in raw.columns
-    ]
-    resumenes = raw[resumen_cols].fillna("").astype(str)
-    resumen_general = resumenes.apply(
-        lambda row: "\n".join([x for x in (str(v).strip() for v in row) if x]), axis=1
-    )
+    # Formato anterior: los resúmenes de los agentes unidos, omitiendo los vacíos
+    resumenes = zip(*(texts(c) for c in SUMMARY_COLUMNS if c in raw.columns))
+    resumen = ["\n".join(x for x in row if x) for row in resumenes]
+    nombre = ["" if n == "-" else n for n in texts("nombre")]
+    area = texts("area_interes")
+    extra = {c: [""] * len(raw) for c in _REPORT_COLUMNS}
 
-    df = pd.DataFrame(
+    # Formato nuevo: los datos salen del texto del reporte
+    for i, text in enumerate(raw[bot_report.TEXT_COLUMN]):
+        report = bot_report.parse(text)
+        if report is None:
+            continue
+        area[i] = _report_area(report, area[i])
+        nombre[i] = report["nombre"] or nombre[i]
+        resumen[i] = bot_report.summary(report)
+        extra["_sector"][i], extra["_columna"][i] = report["sector"], report["columna"]
+        for c in bot_report.DETAIL_FIELDS:
+            extra[c][i] = report[c]
+
+    return pd.DataFrame(
         {
-            "Fecha": fecha,
-            "Numero": numero_fmt,
+            "Fecha": dt.dt.strftime("%d-%m-%y").fillna(""),
+            "Numero": digits.map(format_ar),
             "Nombre": nombre,
             "Area de interes": area,
-            "Resumen general": resumen_general,
+            "Resumen general": resumen,
             "Clasificacion interna": "",
-            "Tipo de contacto": tipo,
+            "Tipo de contacto": texts("tipo_contacto"),
             "Zona": digits.map(province_of),
             "Localidad": digits.map(locality_of),
             "_dt": dt,
-            "_phone_sig": phone_sig,
-            **{c: "" for c in _REPORT_COLUMNS},
-        }
+            "_phone_sig": digits.map(significant_ar),
+            **extra,
+        },
+        index=raw.index,
     )
-    reports = raw[bot_report.TEXT_COLUMN].map(bot_report.parse)
-    for i, report in reports[reports.notna()].items():
-        df.at[i, "Area de interes"] = _report_area(report, area[i])
-        df.at[i, "Nombre"] = report["nombre"] or nombre[i]
-        df.at[i, "Resumen general"] = bot_report.summary(report)
-        df.at[i, "_sector"] = report["sector"]
-        df.at[i, "_columna"] = report["columna"]
-        for c in bot_report.DETAIL_FIELDS:
-            df.at[i, c] = report[c]
-    return df
 
 
 def filter_ignored(df: pd.DataFrame, ignored_keys: set[str]) -> pd.DataFrame:
@@ -167,7 +179,6 @@ def filter_ignored(df: pd.DataFrame, ignored_keys: set[str]) -> pd.DataFrame:
     """
     if df.empty or not ignored_keys:
         return df
-    from .phone_ar import only_digits
 
     def _key_for(row) -> str:
         sig = str(row.get("_phone_sig", "") or "")
@@ -179,16 +190,13 @@ def filter_ignored(df: pd.DataFrame, ignored_keys: set[str]) -> pd.DataFrame:
     return df[keep_mask].reset_index(drop=True)
 
 
-def unify_recent(df: pd.DataFrame, window_days: int | None = None) -> pd.DataFrame:
+def unify_recent(df: pd.DataFrame) -> pd.DataFrame:
     """Unifica reportes del mismo número dentro del mismo mes calendario.
 
-    Todos los reportes con el mismo _phone_sig y el mismo (año, mes) de _dt se
-    colapsan sobre la fila más reciente (por _dt), concatenando los resúmenes
-    previos. Filas sin teléfono o sin fecha se dejan tal cual.
-
-    El parámetro ``window_days`` se mantiene por compatibilidad con llamadores
-    previos pero ya no se usa: la política vigente es dedup total por número
-    dentro del mes.
+    Todos los reportes del mismo número (_phone_sig o, en los extranjeros, que
+    no lo tienen, todos los dígitos) y el mismo (año, mes) de _dt se colapsan
+    sobre la fila más reciente (por _dt), concatenando los resúmenes previos.
+    Filas sin teléfono o sin fecha se dejan tal cual.
     """
     if df.empty:
         return df
@@ -198,16 +206,17 @@ def unify_recent(df: pd.DataFrame, window_days: int | None = None) -> pd.DataFra
     absorbed_by: dict[int, list[int]] = {}
 
     def _ym(dt):
-        return (dt.year, dt.month) if dt else None
+        return f"{dt.year}-{dt.month}" if pd.notna(dt) else ""
 
-    df["_ym"] = df["_dt"].map(_ym)
+    df["_ym"] = [_ym(d) for d in df["_dt"]]
+    df["_key"] = [str(s) or only_digits(n) for s, n in zip(df["_phone_sig"], df["Numero"])]
 
     # Filas sin teléfono o sin fecha: no se tocan (imposible agruparlas).
-    no_key_mask = (df["_phone_sig"].astype(str) == "") | df["_ym"].isna()
+    no_key_mask = (df["_key"] == "") | (df["_ym"] == "")
     keep_idx.extend(df.index[no_key_mask].tolist())
 
     keyed = df[~no_key_mask]
-    for (_phone, _ym_val), group in keyed.groupby(["_phone_sig", "_ym"], sort=False):
+    for (_phone, _ym_val), group in keyed.groupby(["_key", "_ym"], sort=False):
         indices = group.sort_values("_dt").index.tolist()
         master = indices[-1]  # el más reciente del mes
         keep_idx.append(master)
@@ -241,7 +250,7 @@ def unify_recent(df: pd.DataFrame, window_days: int | None = None) -> pd.DataFra
                     found = (df.at[pid, col] for pid in reversed(prev_ids) if df.at[pid, col])
                     df.at[master, col] = next(found, "")
 
-    result = df.loc[sorted(set(keep_idx))].drop(columns=["_ym"]).reset_index(drop=True)
+    result = df.loc[sorted(set(keep_idx))].drop(columns=["_ym", "_key"]).reset_index(drop=True)
     return result
 
 
@@ -339,7 +348,7 @@ def filter_by_year_month(df: pd.DataFrame, year_month: str) -> pd.DataFrame:
         return df
     year, month = year_month.split("-")
     year, month = int(year), int(month)
-    mask = df["_dt"].map(lambda d: bool(d) and d.year == year and d.month == month)
+    mask = df["_dt"].map(lambda d: pd.notna(d) and d.year == year and d.month == month)
     return df[mask].reset_index(drop=True)
 
 

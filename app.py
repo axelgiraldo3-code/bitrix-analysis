@@ -16,7 +16,7 @@ from pathlib import Path
 import pandas as pd
 import streamlit as st
 
-from utils import cache, data, pending, sheets, ui
+from utils import cache, data, pending, periods, sheets, ui
 from views import analisis, ayuda, clasificacion, dashboard, negocios, reporte, repuestos
 
 st.set_page_config(
@@ -34,18 +34,18 @@ _recovered = pending.load_from_disk_once()
 if _recovered:
     with st.container(border=True):
         st.warning(
-            f"Se encontraron **{len(_recovered)} cambios sin sincronizar** "
+            f"Se encontraron **{_recovered} cambios sin sincronizar** "
             "de una sesión anterior. Revisá y decidí qué hacer."
         )
         st.dataframe(pending.as_dataframe(), hide_index=True, width="stretch")
         rc1, rc2, _ = st.columns([1, 1, 4])
-        with rc1:
-            if st.button("Mantener en cola", type="primary", key="pending_recover_keep"):
-                st.rerun()
-        with rc2:
-            if st.button("Descartar todo", key="pending_recover_discard"):
-                pending.clear()
-                st.rerun()
+        rc1.button(
+            "Mantener en cola",
+            type="primary",
+            key="pending_recover_keep",
+            on_click=pending.keep_recovered,
+        )
+        rc2.button("Descartar todo", key="pending_recover_discard", on_click=pending.clear)
 
 
 # --- Navegación (antes de cargar datos: la Ayuda no los necesita) ----------
@@ -123,10 +123,10 @@ page.run()
 # --- Barra lateral: datos y cambios pendientes ------------------------------
 def _sync_pending() -> None:
     by_month: dict[str, list[dict]] = defaultdict(list)
-    for num, v in pending.get().items():
+    for v in pending.get().values():
         row = {
             "Fecha": v.get("Fecha", ""),
-            "Numero": num,
+            "Numero": v["Numero"],
             "Nombre": v.get("Nombre", ""),
             "Clasificacion interna": v.get("Clasificacion interna", ""),
         }
@@ -224,8 +224,6 @@ with st.sidebar:
         last_import, import_unknown = sheets.get_last_bitrix_import(), ""
     except Exception as e:
         quota = sheets.is_quota_error(e)
-        if _needs_bot and not quota:
-            raise
         last_import = None
         import_unknown = "cuota de Google Sheets" if quota else "Google Sheets no responde"
     if import_unknown:
@@ -234,7 +232,8 @@ with st.sidebar:
             f"({import_unknown}, reintentá en un minuto)"
         )
     elif last_import:
-        age_days = (datetime.now() - last_import).days
+        # Las importaciones anteriores se guardaron con la hora del servidor (UTC)
+        age_days = max((periods.now_ar() - last_import).days, 0)
         if age_days < data.BITRIX_IMPORT_STALE_DAYS:
             icon, state = ":material/check_circle:", "al día"
         else:

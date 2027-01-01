@@ -3,8 +3,6 @@ provincias."""
 
 from __future__ import annotations
 
-from datetime import datetime
-
 import pandas as pd
 import streamlit as st
 
@@ -52,7 +50,7 @@ def period_filter(months: list[str]) -> periods.Period | None:
     """Selector de período en la barra lateral, compartido por Reporte,
     Negocios y Análisis: las mismas keys en las tres páginas, así el período
     se conserva al cambiar de página. ``None`` si el rango no es válido."""
-    today = datetime.now().date()
+    today = periods.now_ar().date()
     sb = st.sidebar
     kind = sb.selectbox("Período", periods.KINDS, key="periodo_tipo", persist_state="session")
     if kind == "Mes":

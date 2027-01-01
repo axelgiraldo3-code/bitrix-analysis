@@ -9,11 +9,12 @@ Convenciones:
 from __future__ import annotations
 
 import json
+import os
 import random
 import re
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime
 from pathlib import Path
 from typing import TypeVar
@@ -21,21 +22,22 @@ from typing import TypeVar
 import gspread
 import pandas as pd
 import streamlit as st
+from google.auth.exceptions import TransportError
 from google.oauth2.service_account import Credentials
 from gspread.utils import ValueRenderOption
 
 from . import repuestos
 from .bot_report import SOURCE_COLUMNS
+from .periods import now_ar
 
 T = TypeVar("T")
 
 SIN_CLASIFICAR = "SIN CLASIFICAR"
 
 # Snapshot local de lecturas caras a Sheets. Se usa como fallback cuando la
-# API falla, y opcionalmente como caché fresco con TTL corto.
+# API falla.
 _CACHE_DIR = Path("data") / "cache"
 _BOT_SNAPSHOT = _CACHE_DIR / "bot_reports.json"
-_BOT_SNAPSHOT_TTL_SEC = 120  # 2 min: coherente con el ttl de load_bot()
 
 SCOPES = [
     "https://www.googleapis.com/auth/spreadsheets",
@@ -46,20 +48,34 @@ SCOPES = [
 # ---------------------------------------------------------------------------
 # Wrapper de reintentos: cubre errores transitorios de Sheets (500/503/429)
 # ---------------------------------------------------------------------------
-def _with_retry(fn: Callable[[], T], retries: int = 3, base_delay: float = 0.5) -> T:
-    last_exc: Exception | None = None
+def _transient(e: Exception) -> bool:
+    """Vale la pena repetir el pedido: corte de red, cuota o falla de Google. No
+    lo es un permiso, una pestaña que no existe o un error de programación."""
+    if isinstance(e, gspread.exceptions.APIError):
+        status = getattr(getattr(e, "response", None), "status_code", None)
+        return status is None or status in (408, 429) or status >= 500
+    return isinstance(e, (OSError, TransportError)) and not isinstance(e, PermissionError)
+
+
+def _with_retry(
+    fn: Callable[[], T],
+    retries: int = 3,
+    base_delay: float = 0.5,
+    when: Callable[[Exception], bool] = _transient,
+) -> T:
+    """Ejecuta ``fn`` y lo repite si falla por un error que cumple ``when``.
+
+    Repetir una lectura o escribir de nuevo las mismas celdas no tiene riesgo.
+    Agregar o borrar filas sí (Sheets pudo aplicarlo aunque se cortara la
+    respuesta): esos pedidos van con ``when=is_quota_error``."""
     for i in range(retries):
         try:
             return fn()
-        except gspread.exceptions.APIError as e:  # 5xx, 429, etc.
-            last_exc = e
-            time.sleep(base_delay * (2**i))
         except Exception as e:
-            # Network / transient — retry también
-            last_exc = e
+            if i == retries - 1 or not when(e):
+                raise
             time.sleep(base_delay * (2**i))
-    assert last_exc is not None
-    raise last_exc
+    raise AssertionError("retries tiene que ser 1 o más")
 
 
 # Cabeceras canónicas de las pestañas de destino.
@@ -139,16 +155,14 @@ def _bot_snapshot_write(df: pd.DataFrame) -> None:
     try:
         _CACHE_DIR.mkdir(parents=True, exist_ok=True)
         payload = {
-            "ts": datetime.now().isoformat(timespec="seconds"),
+            "ts": now_ar().isoformat(timespec="seconds"),
             "cols": list(df.columns),
             "rows": df.values.tolist(),
         }
         tmp = _BOT_SNAPSHOT.with_suffix(".json.tmp")
         with tmp.open("w", encoding="utf-8") as f:
             json.dump(payload, f, ensure_ascii=False)
-        import os as _os
-
-        _os.replace(tmp, _BOT_SNAPSHOT)
+        os.replace(tmp, _BOT_SNAPSHOT)
     except OSError:
         pass
 
@@ -156,19 +170,10 @@ def _bot_snapshot_write(df: pd.DataFrame) -> None:
 def read_source_bot_reports() -> pd.DataFrame:
     """Lee la pestaña fuente completa (sin cabecera) y devuelve un DataFrame crudo.
 
-    Estrategia con snapshot local:
-    1. Si hay snapshot local con < 2 min de antigüedad, se usa (evita API).
-    2. Si no, se va a la API con retries. Si funciona, se refresca el snapshot.
-    3. Si la API falla, se usa el snapshot aunque esté vencido (con warning).
-    """
-    # 1) Snapshot fresco → usarlo
-    snap_df, snap_ts = _bot_snapshot_read()
-    if snap_df is not None and snap_ts is not None:
-        age = (datetime.now() - snap_ts).total_seconds()
-        if age < _BOT_SNAPSHOT_TTL_SEC:
-            return snap_df
+    Si la API falla después de los reintentos, usa la copia local de la última
+    lectura, con un aviso. Nunca antes: "Limpiar caché" tiene que traer lo que
+    hay en la planilla."""
 
-    # 2) API con retries
     def _fetch() -> pd.DataFrame:
         cfg = _source_cfg()
         sh = get_client().open_by_key(cfg["spreadsheet_id"])
@@ -189,7 +194,7 @@ def read_source_bot_reports() -> pd.DataFrame:
             _bot_snapshot_write(df)
         return df
     except Exception as e:
-        # 3) Fallback a snapshot vencido
+        snap_df, snap_ts = _bot_snapshot_read()
         if snap_df is not None and snap_ts is not None:
             st.warning(
                 f"API de Google Sheets no responde ({e}). "
@@ -205,6 +210,18 @@ def read_source_bot_reports() -> pd.DataFrame:
 def _open_dest() -> gspread.Spreadsheet:
     cfg = _dest_cfg()
     return get_client().open_by_key(cfg["spreadsheet_id"])
+
+
+def _tab_values(title: str) -> list[list[str]] | None:
+    """Celdas de una pestaña auxiliar, con reintentos; ``None`` si no existe."""
+
+    def read():
+        try:
+            return _open_dest().worksheet(title).get_all_values()
+        except gspread.WorksheetNotFound:
+            return None
+
+    return _with_retry(read)
 
 
 def _month_tab_name(year_month: str, kind: str) -> str:
@@ -235,7 +252,8 @@ def _values_to_df(values: list[list[str]], headers: list[str]) -> pd.DataFrame:
         return pd.DataFrame(columns=headers)
     hdr, *rows = values
     width = len(hdr)
-    rows = [r + [""] * (width - len(r)) for r in rows]
+    # Recortadas a la cabecera: puede haber una nota suelta a la derecha
+    rows = [(r + [""] * (width - len(r)))[:width] for r in rows]
     df = pd.DataFrame(rows, columns=hdr)
     for col in headers:
         if col not in df.columns:
@@ -265,8 +283,7 @@ MONTH_TTL_PAST_SEC = 6 * 3600
 
 
 def _is_past_month(year_month: str) -> bool:
-    now = datetime.now()
-    return year_month < f"{now.year:04d}-{now.month:02d}"
+    return year_month < now_ar().strftime("%Y-%m")
 
 
 def is_quota_error(e: Exception) -> bool:
@@ -278,12 +295,12 @@ def is_quota_error(e: Exception) -> bool:
 
 @st.cache_data(ttl=MONTH_TTL_CURRENT_SEC, show_spinner=False)
 def _read_month_current(year_month: str, kind: str) -> pd.DataFrame:
-    return _read_month_fresh(year_month, kind)[1]
+    return _with_retry(lambda: _read_month_fresh(year_month, kind))[1]
 
 
 @st.cache_data(ttl=MONTH_TTL_PAST_SEC, show_spinner=False)
 def _read_month_past(year_month: str, kind: str) -> pd.DataFrame:
-    return _read_month_fresh(year_month, kind)[1]
+    return _with_retry(lambda: _read_month_fresh(year_month, kind))[1]
 
 
 def read_month_dataframe(year_month: str, kind: str) -> pd.DataFrame:
@@ -304,8 +321,10 @@ def _invalidate_month_cache() -> None:
 
 
 def write_month_dataframe(year_month: str, kind: str, df: pd.DataFrame) -> None:
-    """Sobrescribe la pestaña mensual completa (snapshot de Bitrix o limpieza
-    de filas ignoradas)."""
+    """Sobrescribe la pestaña mensual completa (sólo la prueba de
+    ``verify_setup.py``). Primero cambia el tamaño y después escribe: si se
+    corta en el medio se pierden filas, así que no sirve para las
+    clasificaciones."""
     headers = _headers_for(kind)
     ws = _ensure_worksheet(
         _open_dest(), _month_tab_name(year_month, kind), headers, check_headers=False
@@ -377,10 +396,12 @@ def _apply_row_changes(
     ws: gspread.Worksheet | None,
     updates: dict[int, list[str]],
     appends: list[list[str]],
+    drops: Sequence[int] = (),
 ) -> None:
-    """Escribe sólo las filas que cambiaron (1 batch_update) y agrega las nuevas
-    (1 append). `updates` = {indice_0_en_datos: fila}."""
-    if not updates and not appends:
+    """Escribe sólo las filas que cambiaron (1 pedido), elimina ``drops`` (1) y
+    agrega las nuevas (1). ``updates`` = {indice_0_en_datos: fila} y ``drops``
+    son posiciones de la misma lectura."""
+    if not updates and not appends and not drops:
         return
     headers = BOT_HEADERS
     if ws is None:
@@ -388,15 +409,30 @@ def _apply_row_changes(
             _open_dest(), _month_tab_name(year_month, "Bot"), headers, check_headers=False
         )
     last = _col_letter(len(headers))
-    if updates:
-        data = [
-            {"range": f"A{i + 2}:{last}{i + 2}", "values": [row]}
-            for i, row in sorted(updates.items())
-        ]
-        _with_retry(lambda: ws.batch_update(data, value_input_option="RAW"))
-    if appends:
-        _with_retry(lambda: ws.append_rows(appends, value_input_option="RAW", table_range="A1"))
-    _invalidate_month_cache()
+    try:
+        if updates:
+            data = [
+                {"range": f"A{i + 2}:{last}{i + 2}", "values": [row]}
+                for i, row in sorted(updates.items())
+            ]
+            _with_retry(lambda: ws.batch_update(data, value_input_option="RAW"))
+        # Un corte al borrar o agregar no se repite a ciegas: la próxima
+        # sincronización lee la planilla de nuevo y completa lo que falte
+        if drops:
+            # De abajo hacia arriba: borrar una fila corre las siguientes
+            spans = [
+                {"sheetId": ws.id, "dimension": "ROWS", "startIndex": i + 1, "endIndex": i + 2}
+                for i in sorted(drops, reverse=True)
+            ]
+            body = {"requests": [{"deleteDimension": {"range": s}} for s in spans]}
+            _with_retry(lambda: ws.spreadsheet.batch_update(body), when=is_quota_error)
+        if appends:
+            _with_retry(
+                lambda: ws.append_rows(appends, value_input_option="RAW", table_range="A1"),
+                when=is_quota_error,
+            )
+    finally:
+        _invalidate_month_cache()
 
 
 def _persistable(classification: str) -> str:
@@ -502,8 +538,8 @@ def sync_month_bot(year_month: str, df: pd.DataFrame, ignored_keys: set[str] | N
       la cola de pendientes.
     - El nombre nuevo gana si no está vacío.
     - Las filas que ya no aparecen se conservan, salvo que su número esté en
-      `_ignorados`: en ese caso se reescribe la pestaña sin ellas.
-    - Si no hay que borrar nada, sólo se escriben las filas que cambiaron.
+      `_ignorados`: se eliminan todas las de ese número.
+    - Sólo se tocan las filas que cambiaron, nunca la pestaña completa.
     """
     ignored_keys = ignored_keys or set()
     ws, persisted = _with_retry(lambda: _read_month_fresh(year_month, "Bot"))
@@ -537,17 +573,8 @@ def sync_month_bot(year_month: str, df: pd.DataFrame, ignored_keys: set[str] | N
                 [str(r.get("Fecha", "")), num, str(r.get("Nombre", "")).strip(), new_cls]
             )
 
-    to_drop = [i for n, i in idx_by_num.items() if ignored_keys and _ignore_key(n) in ignored_keys]
-    if to_drop:
-        full = persisted.copy()
-        for i, values in updates.items():
-            full.iloc[i] = values
-        full = full.drop(index=to_drop)
-        if appends:
-            full = pd.concat([full, pd.DataFrame(appends, columns=BOT_HEADERS)], ignore_index=True)
-        _with_retry(lambda: write_month_dataframe(year_month, "Bot", full))
-    else:
-        _apply_row_changes(year_month, ws, updates, appends)
+    drops = [i for i, n in enumerate(persisted["Numero"]) if _ignore_key(n) in ignored_keys]
+    _apply_row_changes(year_month, ws, updates, appends, drops)
 
 
 _IGNORED_TAB = "_ignorados"
@@ -577,15 +604,11 @@ def load_ignored_phones() -> set[str]:
     Si la pestaña no existe, se crea vacía y se devuelve un set vacío.
     Cacheado 5 min para no golpear Sheets en cada rerun.
     """
-    sh = _open_dest()
-    try:
-        ws = sh.worksheet(_IGNORED_TAB)
-    except gspread.WorksheetNotFound:
-        ws = sh.add_worksheet(title=_IGNORED_TAB, rows=100, cols=len(_IGNORED_HEADERS))
-        ws.update(range_name="A1", values=[_IGNORED_HEADERS])
+    values = _tab_values(_IGNORED_TAB)
+    if values is None:
+        _ensure_worksheet(_open_dest(), _IGNORED_TAB, _IGNORED_HEADERS)
         return set()
-    values = ws.get_all_values()
-    if not values or len(values) < 2:
+    if len(values) < 2:
         return set()
     hdr, *rows = values
     try:
@@ -609,12 +632,8 @@ _META_HEADERS = ["clave", "valor"]
 def _meta_values() -> dict[str, str]:
     """Toda la pestaña _meta en una lectura (cacheada 60 s): las fechas de
     sincronización de varios meses no hacen una lectura cada una."""
-    sh = _open_dest()
-    try:
-        ws = sh.worksheet(_META_TAB)
-    except gspread.WorksheetNotFound:
-        return {}
-    return {row[0]: row[1] for row in ws.get_all_values()[1:] if len(row) >= 2 and row[0]}
+    values = _tab_values(_META_TAB) or []
+    return {row[0]: row[1] for row in values[1:] if len(row) >= 2 and row[0]}
 
 
 def _get_meta(key: str) -> str:
@@ -652,7 +671,7 @@ def get_last_bitrix_import() -> datetime | None:
 
 
 def set_last_bitrix_import(ts: datetime | None = None) -> None:
-    ts = ts or datetime.now()
+    ts = ts or now_ar()
     _set_meta(_BITRIX_IMPORT_META, ts.isoformat(timespec="seconds"))
 
 
@@ -667,12 +686,10 @@ _PHONE_INDEX_META = "bitrix_phone_index"
 @st.cache_data(ttl=600, show_spinner=False)
 def read_phone_index() -> tuple[pd.DataFrame, datetime | None]:
     """(df, fecha del último refresco) del índice guardado en el libro destino."""
-    sh = _open_dest()
-    try:
-        ws = sh.worksheet(_PHONE_INDEX_TAB)
-    except gspread.WorksheetNotFound:
+    values = _tab_values(_PHONE_INDEX_TAB)
+    if values is None:
         return pd.DataFrame(columns=PHONE_INDEX_HEADERS), None
-    df = _values_to_df(ws.get_all_values(), PHONE_INDEX_HEADERS)
+    df = _values_to_df(values, PHONE_INDEX_HEADERS)
     raw = _get_meta(_PHONE_INDEX_META)
     try:
         ts = datetime.fromisoformat(raw) if raw else None
@@ -691,7 +708,7 @@ def write_phone_index(df: pd.DataFrame) -> None:
         values=[PHONE_INDEX_HEADERS] + out.values.tolist(),
         value_input_option="RAW",
     )
-    _set_meta(_PHONE_INDEX_META, datetime.now().isoformat(timespec="seconds"))
+    _set_meta(_PHONE_INDEX_META, now_ar().isoformat(timespec="seconds"))
     read_phone_index.clear()
 
 

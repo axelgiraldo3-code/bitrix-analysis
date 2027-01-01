@@ -6,11 +6,20 @@ from __future__ import annotations
 
 import calendar
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 
 KINDS = ["Mes", "Trimestre", "Semestre", "Año", "Rango personalizado"]
 _ORDINALS = {1: "primer", 2: "segundo", 3: "tercer", 4: "cuarto"}
 _NOUNS = {"Mes": "mes", "Trimestre": "trimestre", "Semestre": "semestre", "Año": "año"}
+
+# Hora de Argentina (America/Argentina/Cordoba, sin horario de verano): el
+# servidor está en UTC y desde las 21 h ya estaría en el día siguiente.
+TZ_AR = timezone(timedelta(hours=-3))
+
+
+def now_ar() -> datetime:
+    """Fecha y hora de Argentina, sin zona (como el resto de la app)."""
+    return datetime.now(TZ_AR).replace(tzinfo=None)
 
 
 def year_months_spanning(start: date, end: date) -> list[str]:
@@ -81,8 +90,6 @@ def previous_period(start: date, end: date, kind: str) -> tuple[date, date]:
     "Año" → año anterior; cualquier otro (rango) → los mismos días
     corridos justo antes de ``start``.
     """
-    from datetime import timedelta
-
     if kind == "Mes":
         return month_bounds(shift_months(f"{start.year:04d}-{start.month:02d}", -1))
     if kind == "Trimestre":
@@ -227,7 +234,7 @@ class Period:
 
     def cutoff(self, today: date | None = None) -> date:
         """Último día con datos: el fin del período o hoy, si todavía no terminó."""
-        return min(self.end, today or datetime.now().date())
+        return min(self.end, today or now_ar().date())
 
     def detail(self, today: date | None = None) -> str:
         """Descripción completa del período para el informe:

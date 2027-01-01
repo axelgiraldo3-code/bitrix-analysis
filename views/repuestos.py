@@ -128,7 +128,7 @@ def _form_sale(form: dict) -> dict:
 def _save(form: dict) -> bool:
     """Valida y guarda. ``False`` si hubo errores (quedan en el formulario)."""
     sale, previous = _form_sale(form), form["previous"]
-    now = repuestos.now_ar()
+    now = periods.now_ar()
     form["errors"] = repuestos.validate(sale, now.date())
     if form["errors"]:
         return False
@@ -173,7 +173,7 @@ def _form_dialog(clients: list[str], products: list[str]) -> None:
         st.toast("Venta guardada.", icon=":material/check_circle:")
         st.rerun()
 
-    today = repuestos.now_ar().date()
+    today = periods.now_ar().date()
     c1, c2 = st.columns(2)
     c1.date_input(
         "Fecha",

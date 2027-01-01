@@ -19,7 +19,7 @@ import math
 import re
 import uuid
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timedelta
 
 import pandas as pd
 
@@ -49,18 +49,10 @@ NO_PRODUCT = "(sin producto)"
 NO_ID = "fila-"  # ID venta de una fila agregada a mano en la planilla sin ID
 CSV_COLUMNS = ["Fecha", "Canal", "Cliente", "Producto", "Facturado"]
 
-# Hora de Argentina (America/Argentina/Cordoba, sin horario de verano): el
-# servidor está en UTC y después de las 21 h propondría el día siguiente.
-TZ_AR = timezone(timedelta(hours=-3))
 # Día 0 de los números de serie de Google Sheets
 _SHEETS_EPOCH = date(1899, 12, 30)
 _EMAIL = re.compile(r"[^@\s,;]+@[^@\s,;]+\.[^@\s,;]+")
 _DATE_FORMATS = ("%d-%m-%y", "%d-%m-%Y", "%d/%m/%y", "%d/%m/%Y")
-
-
-def now_ar() -> datetime:
-    """Fecha y hora de Argentina, sin zona (como el resto de la app)."""
-    return datetime.now(TZ_AR).replace(tzinfo=None)
 
 
 # ---------------------------------------------------------------------------
