@@ -8,7 +8,7 @@ En esta página se revisa cada consulta del mes y se le asigna su clasificación
 4. Elegir la clasificación y presionar "Guardar".
 5. Al terminar, presionar "Sincronizar" en la barra lateral para registrar los cambios.
 
-Hasta que se sincronizan, los cambios quedan en "Cambios pendientes", donde se pueden revisar o descartar. Para deshacer un solo cambio, seleccionar la consulta y presionar "Quitar de la cola".
+Hasta que se sincronizan, los cambios quedan en "Cambios pendientes", donde se pueden revisar o descartar. Cada cambio vale sólo para el mes de esa consulta. Para deshacer un solo cambio, seleccionar la consulta y presionar "Quitar de la cola".
 
 ## Si la aplicación se cierra antes de sincronizar
 

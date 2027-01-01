@@ -6,7 +6,7 @@ El asistente de WhatsApp registra un resumen de cada conversación y lo actualiz
 - Localidad: también sale de la característica, según la numeración geográfica del ENACOM. Cada característica corresponde a una localidad cabecera (la 11 figura como AMBA).
 - Área de interés: área a la que el asistente derivó la conversación (Máquinas, Repuestos o Servicio Técnico). Si no se puede determinar, figura como "No identificado".
 
-Si una persona escribe varias veces en el mismo mes, sus conversaciones se agrupan y cuenta como una sola consulta. En el detalle se pueden leer todos los resúmenes.
+Si una persona escribe varias veces en el mismo mes, sus conversaciones se agrupan y cuenta como una sola consulta, también si el número es de otro país. En el detalle se pueden leer todos los resúmenes.
 
 Los números de prueba o internos se excluyen para que no se cuenten como consultas.
 
