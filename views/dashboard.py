@@ -57,8 +57,8 @@ def _load_deals(period: periods.Period) -> dict | None:
         st.warning(w)
     if all(sources.get(m) == "error" for m in period.months):
         return None
-    stats = metrics.deal_stats(b)
-    prev_stats = metrics.deal_stats(prev_b) if prev_b is not None else None
+    stats = metrics.deal_stats(b, period.end)
+    prev_stats = metrics.deal_stats(prev_b, prev.end) if prev_b is not None else None
     trend = metrics.deal_trends(monthly, months)
     # Ningún negocio en todo lo leído: falta importar Bitrix, no son "0 negocios"
     if not (stats["n"] or (prev_stats or {}).get("n") or any(trend.get("n", []))):

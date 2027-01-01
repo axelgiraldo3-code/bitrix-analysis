@@ -28,9 +28,9 @@ En la barra lateral se elige (y se comparte con Reporte de consultas y Análisis
 | Negocios cerrados | Negocios del período que hoy están ganados o perdidos. |
 | Ganados | Negocios del período que hoy están en Cerrado Ganado. |
 | Motivo de baja más frecuente | Motivo más repetido entre los negocios perdidos. Una baja es una mejora. |
-| Vida de negocio | Días promedio entre la creación y el cierre de los negocios cerrados del período. |
+| Vida de negocio | Días promedio entre la creación y el cierre de los negocios creados y cerrados dentro del período. |
 
-La vida de negocio sólo considera los negocios que se crearon y se cerraron dentro del período. En períodos cortos refleja sobre todo los negocios que se resolvieron rápido.
+La vida de negocio sólo considera los negocios que se crearon y se cerraron dentro del período. En períodos cortos refleja sobre todo los negocios que se resolvieron rápido. Por eso puede incluir menos negocios que "Negocios cerrados", que también cuenta los que se cerraron después.
 
 ## Evolución del período
 

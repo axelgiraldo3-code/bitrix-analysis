@@ -481,7 +481,12 @@ def deals_with_previous(kind: str, start, end, p_start, p_end):
         for m in months
     }
     # Un mes sin lectura posible no tiene datos (no "0 negocios")
-    monthly = [metrics.deal_stats(by_m[m]) if h_sources.get(m) != "error" else None for m in months]
+    monthly = [
+        metrics.deal_stats(by_m[m], periods.month_bounds(m)[1])
+        if h_sources.get(m) != "error"
+        else None
+        for m in months
+    ]
     prev_ym = months[-2]
     prev_b = by_m[prev_ym] if h_sources.get(prev_ym) != "error" else None
     trend = [m if m is not None else metrics.deal_stats(None) for m in monthly]
