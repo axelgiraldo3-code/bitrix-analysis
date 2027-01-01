@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from utils import cache, data, pending, periods, ui
+from utils import bot_report, cache, data, pending, periods, ui
 from utils.branding import CLASSIFICATION_OPTIONS
 from utils.styling import style_bot_table
 from views.common import month_filter
@@ -82,6 +82,12 @@ def _body(month_df: pd.DataFrame) -> None:
             if st.button("Quitar de la cola", key=f"unqueue_{num_key}"):
                 pending.remove([num_key])
                 st.rerun(scope="app")
+
+        details = [(label, row[col]) for col, label in bot_report.DETAIL_FIELDS.items() if row[col]]
+        if details:
+            st.markdown("**Datos del reporte**")
+            # st.table y no st.dataframe: los textos largos bajan de renglón
+            st.table(pd.DataFrame(details, columns=["Dato", "Valor"]).set_index("Dato"))
 
         st.markdown("**Resumen de la consulta**")
         st.text_area(

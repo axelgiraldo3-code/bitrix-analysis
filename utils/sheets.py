@@ -25,6 +25,7 @@ from google.oauth2.service_account import Credentials
 from gspread.utils import ValueRenderOption
 
 from . import repuestos
+from .bot_report import SOURCE_COLUMNS
 
 T = TypeVar("T")
 
@@ -179,18 +180,7 @@ def read_source_bot_reports() -> pd.DataFrame:
         max_cols = max(len(r) for r in rows)
         max_cols = max(max_cols, 10)
         padded = [r + [""] * (max_cols - len(r)) for r in rows]
-        cols = [
-            "fecha_hora",
-            "wa_link",
-            "tipo_contacto",
-            "tipo_contacto_dup",
-            "area_interes",
-            "nombre",
-            "resumen_1",
-            "resumen_2",
-            "resumen_3",
-            "resumen_4",
-        ] + [f"extra_{i}" for i in range(max_cols - 10)]
+        cols = SOURCE_COLUMNS + [f"extra_{i}" for i in range(max_cols - 10)]
         return pd.DataFrame(padded, columns=cols[:max_cols])
 
     try:
@@ -507,6 +497,9 @@ def sync_month_bot(year_month: str, df: pd.DataFrame, ignored_keys: set[str] | N
 
     - Una clasificación ya guardada gana sobre la calculada (es la manual o
       una automática previa). SIN CLASIFICAR no cuenta como guardada.
+    - La que salió del sector o la columna del bot (``_clase_bot``) no se
+      guarda: cambia mientras avanza la conversación. Confirmada a mano sí, por
+      la cola de pendientes.
     - El nombre nuevo gana si no está vacío.
     - Las filas que ya no aparecen se conservan, salvo que su número esté en
       `_ignorados`: en ese caso se reescribe la pestaña sin ellas.
@@ -524,6 +517,8 @@ def sync_month_bot(year_month: str, df: pd.DataFrame, ignored_keys: set[str] | N
         if not num:
             continue
         new_cls = _persistable(r.get("Clasificacion interna", ""))
+        if new_cls == r.get("_clase_bot", ""):
+            new_cls = ""
         if num in idx_by_num:
             i = idx_by_num[num]
             old = persisted.iloc[i].to_dict()
