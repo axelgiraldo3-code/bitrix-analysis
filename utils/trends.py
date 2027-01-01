@@ -13,11 +13,12 @@ from __future__ import annotations
 
 import calendar
 from collections.abc import Sequence
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 
 import pandas as pd
 
 from .kpis import top_category
+from .periods import now_ar
 
 OTHERS = "Otros"
 WEEKDAYS_ES = ["Lunes", "Martes", "Miércoles", "Jueves", "Viernes", "Sábado", "Domingo"]
@@ -103,7 +104,7 @@ def daily_counts(
     """(días, cantidad por día) del mes. En el mes en curso llega hasta hoy."""
     y, m = (int(x) for x in year_month.split("-"))
     last = calendar.monthrange(y, m)[1]
-    today = today or datetime.now().date()
+    today = today or now_ar().date()
     if (y, m) == (today.year, today.month):
         last = today.day
     days = [date(y, m, i) for i in range(1, last + 1)]
@@ -133,7 +134,7 @@ def weekday_counts_between(
     """Como ``weekday_counts`` pero para cualquier período [start, end]: la
     cantidad de días de cada día de la semana llega hasta hoy si el período
     todavía no terminó."""
-    last = min(end, today or datetime.now().date())
+    last = min(end, today or now_ar().date())
     d = _as_datetime(dts).dropna().dt.date
     d = d[(d >= start) & (d <= end)]
     totals, n_days = [0] * 7, [0] * 7

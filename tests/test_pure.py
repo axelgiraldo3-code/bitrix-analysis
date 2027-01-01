@@ -151,6 +151,54 @@ def test_unify_recent_collapses_same_number_same_month():
     assert octubre["Nombre"] == "Juan"
 
 
+def test_unify_recent_foreign_numbers():
+    """Los extranjeros no tienen dígitos significativos: se unifican por el
+    número completo. Sin número no se pueden agrupar."""
+    rows = [
+        {"Numero": n, "_dt": f"2026-10-0{i} 10:00:00", "Resumen general": str(i)}
+        for i, n in enumerate(["34612345678", "+34612345678", "", "", "34699999999"], start=1)
+    ]
+    out = cache.unify_recent(_bot_df(rows))
+    assert out["Resumen general"].tolist() == ["2\n---\n[previos]\n1", "3", "4", "5"]
+    assert set(out["_phone_sig"]) == {""}
+
+
+def _raw_reports(dates):
+    from utils.bot_report import SOURCE_COLUMNS
+
+    rows = [
+        [d, f"549341000000{i}", "", "", "", "", "Torno", "", "", ""] for i, d in enumerate(dates)
+    ]
+    return pd.DataFrame(rows, columns=SOURCE_COLUMNS)
+
+
+@pytest.mark.parametrize("bad", ["", "basura", None, "Fecha"])
+def test_report_without_date_does_not_stop_the_load(bad):
+    df = cache.clean_source(_raw_reports([bad, "2026-12-03 10:00:00"]))
+    assert df["Fecha"].tolist() == ["", "03-12-26"]
+    assert len(cache.unify_recent(df)) == 2
+    assert cache.available_year_months(df) == ["2026-12"]
+    assert len(cache.filter_by_year_month(df, "2026-12")) == 1
+    assert cache.available_year_months(cache.clean_source(_raw_reports([bad]))) == []
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "2026-12-03 13:20:00",
+        "2026-12-03 13:20",
+        "2026-12-03T13:20:00",
+        "2026-12-03T13:20:00Z",
+        "03/12/2026 13:20:00",
+        "03/12/2026 13:20",
+        "03-12-2026 13:20",
+        "3/12/2026 13:20",
+    ],
+)
+def test_report_date_is_day_first(value):
+    assert cache._parse_dt(value) == datetime(2026, 12, 3, 13, 20)
+
+
 def test_apply_auto_rules_order():
     df = _bot_df(
         [

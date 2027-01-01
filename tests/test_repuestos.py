@@ -13,7 +13,7 @@ import pandas as pd
 import pytest
 from fake_book import FakeBook
 
-from utils import charts, data, kpis, sheets, ui
+from utils import charts, data, kpis, periods, sheets, ui
 from utils import repuestos as rp
 from utils.branding import PARTS_CHANNEL_COLORS, PARTS_CHANNELS
 
@@ -487,7 +487,7 @@ def test_csv_for_excel_adds_up_to_the_kpi():
 # --- meses del filtro -------------------------------------------------------------
 def test_filter_months(monkeypatch):
     sales = _df(_sale(fecha=date(2026, 10, 5)), _sale(fecha=date(2026, 8, 5)))
-    monkeypatch.setattr(rp, "now_ar", lambda: datetime(2026, 12, 1, 9))
+    monkeypatch.setattr(periods, "now_ar", lambda: datetime(2026, 12, 1, 9))
     monkeypatch.setattr(data.st, "session_state", {})
     monkeypatch.setattr(sheets, "read_parts_sales", lambda: (sales, []))
     months, default = data.filter_months(["2026-11", "2026-10"])
@@ -502,7 +502,7 @@ def test_filter_months_when_sales_cannot_be_read(monkeypatch):
         calls.append(1)
         raise ConnectionError("sin red")
 
-    monkeypatch.setattr(rp, "now_ar", lambda: datetime(2026, 12, 1, 9))
+    monkeypatch.setattr(periods, "now_ar", lambda: datetime(2026, 12, 1, 9))
     monkeypatch.setattr(data.st, "session_state", {})
     monkeypatch.setattr(sheets, "read_parts_sales", boom)
     for _ in range(2):

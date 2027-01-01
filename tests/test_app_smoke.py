@@ -6,6 +6,7 @@ reales). No revisa el aspecto visual:
 sólo detecta errores de ejecución antes de abrir la app.
 """
 
+import json
 import re
 from datetime import datetime, timedelta
 
@@ -294,8 +295,7 @@ def test_classification_detail(fake_io, monkeypatch, text, shown):
     monkeypatch.setattr(sheets, "read_source_bot_reports", lambda: raw)
     data.load_bot.clear()
     at = _open("clasificacion")
-    at.session_state["picker_table"] = {"selection": {"rows": [0], "columns": [], "cells": []}}
-    at.run()
+    _pick(at, 0)
     assert not at.exception, [e.value for e in at.exception]
     assert at.text_area[0].value
     tables = [t.value for t in at.table]
@@ -303,6 +303,85 @@ def test_classification_detail(fake_io, monkeypatch, text, shown):
     if shown:
         assert "Torno paralelo" in tables[0]["Valor"].tolist()
     data.load_bot.clear()
+
+
+def _picker_key(at) -> str:
+    return next(k for k in at.session_state._state.filtered_state if str(k).startswith("picker_"))
+
+
+def _pick(at, row: int, key: str = "") -> None:
+    """Elige una fila en la tabla de Clasificación manual."""
+    at.session_state[key or _picker_key(at)] = {
+        "selection": {"rows": [row], "columns": [], "cells": []}
+    }
+    at.run()
+
+
+def test_classification_picker_changes_with_the_rows(fake_io, monkeypatch):
+    """Otras filas (otro mes, un reporte nuevo) son otra tabla: no queda elegido
+    el contacto que ocupa la misma posición."""
+    at = _open("clasificacion")
+    before = _picker_key(at)
+    _pick(at, 99)
+    assert not at.exception and not at.text_area  # fuera de rango: nada elegido
+    _pick(at, 0)
+    assert at.text_area
+    monkeypatch.setattr(sheets, "read_source_bot_reports", lambda: _bot_raw().iloc[1:])
+    data.load_bot.clear()
+    at.run()
+    assert not at.exception and not at.text_area and _picker_key(at) != before
+    data.load_bot.clear()
+
+
+def test_classification_queue_and_unqueue(fake_io, monkeypatch):
+    """Quitar de la cola devuelve el desplegable a la clasificación anterior; un
+    "|" en el nombre no desarma la tabla del detalle."""
+    raw = _bot_raw().iloc[:1].copy()
+    raw["wa_link"], raw["nombre"] = "https://wa.me/5493420000001", "Juan | Ventas"
+    monkeypatch.setattr(sheets, "read_source_bot_reports", lambda: raw)
+    data.load_bot.clear()
+    at = _open("clasificacion")
+    _pick(at, 0)
+    assert any("Juan \\| Ventas" in m.value for m in at.markdown)
+
+    def box():
+        return next(s for s in at.selectbox if s.label == "Clasificación interna")
+
+    before = box().value
+    box().set_value("NECESIDAD INCOMPATIBLE").run()
+    next(b for b in at.button if b.label == "Guardar").click().run()
+    assert len(pending._read_disk()) == 1 and box().value == "NECESIDAD INCOMPATIBLE"
+    next(b for b in at.button if b.label == "Quitar de la cola").click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(pending._read_disk()) == 0 and box().value == before
+    data.load_bot.clear()
+
+
+@pytest.mark.parametrize("button, left", [("Mantener en cola", 1), ("Descartar todo", 0)])
+def test_recovered_queue_notice(fake_io, button, left):
+    """El aviso sigue hasta elegir, y cada botón hace lo que dice."""
+    item = {"Fecha": "03-12-26", "Nombre": "Z", "Clasificacion interna": "SIN INTERES"}
+    pending.PENDING_FILE.write_text(json.dumps({"123": item}), encoding="utf-8")
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at.run()
+    next(b for b in at.button if b.label == button).click().run()
+    assert not at.exception, [e.value for e in at.exception]
+    assert len(pending._read_disk()) == left
+    assert not [b for b in at.button if b.label == button]
+
+
+@pytest.mark.parametrize("url_path", ["reporte", "negocios", "clasificacion", "analisis"])
+def test_pages_survive_a_network_cut(fake_io, monkeypatch, url_path):
+    """Si se corta la lectura de Bitrix, la página abre con un aviso."""
+
+    def boom(*a, **k):
+        raise ConnectionError("corte de red")
+
+    for name in ("read_month_dataframe", "read_months_batch", "get_last_bitrix_import"):
+        monkeypatch.setattr(sheets, name, boom)
+    at = _open(url_path)
+    assert any("corte de red" in w.value for w in at.warning)
+    assert not any("No hay negocios" in i.value for i in at.info)
 
 
 # --- Dashboard ------------------------------------------------------------------

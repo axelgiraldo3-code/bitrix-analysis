@@ -54,6 +54,12 @@ def _prepare_snapshot(df: pd.DataFrame) -> pd.DataFrame:
     return df
 
 
+def _read_warning(e: Exception) -> str:
+    if sheets.is_quota_error(e):
+        return SHEETS_QUOTA_WARNING
+    return f"No se pudieron leer los negocios de Bitrix: {e}"
+
+
 def load_bitrix_month(year_month: str) -> tuple[pd.DataFrame, str, str]:
     """(df, origen, aviso) para un mes, desde su pestaña ``YYYY-MM_Bitrix``
     (la escribe la importación del export). origen ∈ {'snapshot','error'}.
@@ -65,10 +71,8 @@ def load_bitrix_month(year_month: str) -> tuple[pd.DataFrame, str, str]:
     try:
         df = _bitrix_snapshot_from_sheets(year_month)
     except Exception as e:
-        if not sheets.is_quota_error(e):
-            raise
         # No se memoiza: el próximo intento relee
-        return pd.DataFrame(columns=bitrix.DEAL_COLUMNS_OUT), "error", SHEETS_QUOTA_WARNING
+        return pd.DataFrame(columns=bitrix.DEAL_COLUMNS_OUT), "error", _read_warning(e)
     if df.empty:
         df = pd.DataFrame(columns=bitrix.DEAL_COLUMNS_OUT)
     result = (df, "snapshot", "")
@@ -79,8 +83,8 @@ def load_bitrix_month(year_month: str) -> tuple[pd.DataFrame, str, str]:
 def _prefetch_snapshots(year_months: tuple[str, ...]) -> str:
     """Lee en un solo pedido los snapshots de los meses que no están en la
     memoria de la sesión y los deja ahí, para que ``load_bitrix_month`` no
-    lea mes por mes (~3 lecturas de Sheets cada uno). Devuelve el aviso de
-    cuota si Sheets la rechazó ("" si no)."""
+    lea mes por mes (~3 lecturas de Sheets cada uno). Devuelve el aviso si no
+    se pudieron leer ("" si no hubo problemas)."""
     memo = st.session_state.setdefault("_bitrix_memo", {})
     now = time.time()
     missing = tuple(
@@ -91,9 +95,7 @@ def _prefetch_snapshots(year_months: tuple[str, ...]) -> str:
     try:
         tabs = sheets.read_months_batch(missing, "Bitrix")
     except Exception as e:
-        if sheets.is_quota_error(e):
-            return SHEETS_QUOTA_WARNING
-        raise
+        return _read_warning(e)
     for ym, df in tabs.items():
         df = (
             _prepare_snapshot(df) if not df.empty else pd.DataFrame(columns=bitrix.DEAL_COLUMNS_OUT)
@@ -107,15 +109,15 @@ def load_bitrix_period(
 ) -> tuple[pd.DataFrame, dict[str, str], list[str]]:
     """Agrega varios meses de Bitrix y deduplica por 'ID negocio' quedándose
     con la copia del mes más reciente. Los snapshots se leen en lote; si
-    Sheets rechaza por cuota, esos meses quedan como error con un único aviso
-    (sin caerse)."""
+    la lectura falla, esos meses quedan como error con un único aviso (sin
+    caerse)."""
     frames, sources, warns = [], {}, []
-    quota = _prefetch_snapshots(year_months)
-    if quota:
+    failed = _prefetch_snapshots(year_months)
+    if failed:
         return (
             pd.DataFrame(columns=bitrix.DEAL_COLUMNS_OUT),
             {ym: "error" for ym in year_months},
-            [quota],
+            [failed],
         )
     for ym in year_months:
         df, src, warn = load_bitrix_month(ym)
@@ -133,20 +135,19 @@ def load_bitrix_period(
 
 def load_phone_index() -> tuple[pd.DataFrame, str]:
     """Índice de teléfonos de todos los negocios de venta (pestaña
-    _bitrix_telefonos, la escribe la importación del export)."""
+    _bitrix_telefonos, la escribe la importación del export) y aviso. Se
+    memoiza en la sesión (10 min) sólo si se pudo leer: sin el índice no se
+    reconocen los contactos que ya tienen negocio."""
     memo = st.session_state.get("_phone_index_memo")
-    if memo is not None:
-        return memo
+    if memo and time.time() - memo["t"] < BITRIX_MEMO_TTL_SEC:
+        return memo["v"]
     try:
         df, _ts = sheets.read_phone_index()
-        result = (df, "")
     except Exception as e:
-        result = (
-            pd.DataFrame(columns=sheets.PHONE_INDEX_HEADERS),
-            f"No se pudo leer el índice de teléfonos: {e}",
-        )
-    st.session_state["_phone_index_memo"] = result
-    return result
+        empty = pd.DataFrame(columns=sheets.PHONE_INDEX_HEADERS)
+        return empty, f"No se pudo leer el índice de teléfonos: {e}"
+    st.session_state["_phone_index_memo"] = {"t": time.time(), "v": (df, "")}
+    return df, ""
 
 
 # -----------------------------------------------------------------------------
@@ -199,9 +200,10 @@ def process_month(
 def apply_persisted(
     df: pd.DataFrame, year_month: str, sheet_df: pd.DataFrame | None = None
 ) -> pd.DataFrame:
-    """Superpone las clasificaciones guardadas en la hoja del mes y después la
-    cola de cambios pendientes (la cola pisa a lo persistido). ``sheet_df``:
-    pestaña del mes ya leída (lectura en lote de varios meses)."""
+    """Superpone las clasificaciones guardadas en la hoja del mes. La cola de
+    cambios pendientes va después (``pending.apply_to_df``), cuando el mes ya
+    se sincronizó. ``sheet_df``: pestaña del mes ya leída (lectura en lote de
+    varios meses)."""
     try:
         persisted = sheets.load_persisted_classifications(year_month, sheet_df)
     except Exception as e:
@@ -211,7 +213,7 @@ def apply_persisted(
     if persisted:
         mapped = out["Numero"].astype(str).map(persisted)
         out["Clasificacion interna"] = mapped.fillna(out["Clasificacion interna"])
-    return pending.apply_to_df(out)
+    return out
 
 
 def sync_month_if_changed(year_month: str, month_df: pd.DataFrame, ignored: set[str]) -> None:
@@ -241,12 +243,13 @@ def sync_month_if_changed(year_month: str, month_df: pd.DataFrame, ignored: set[
 # -----------------------------------------------------------------------------
 # Contexto mensual de consultas
 # -----------------------------------------------------------------------------
-def load_ignored() -> set[str]:
+def load_ignored() -> set[str] | None:
+    """Números a excluir; ``None`` si no se pudieron leer."""
     try:
         return sheets.load_ignored_phones()
     except Exception as e:
         st.warning(f"No se pudo leer la lista de números ignorados: {e}")
-        return set()
+        return None
 
 
 def lookups(selected_month: str) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -290,7 +293,7 @@ def month_data(
     year_month: str,
     lookup: pd.DataFrame,
     deal_lookup: pd.DataFrame,
-    ignored: set[str],
+    ignored: set[str] | None,
     *,
     persist: bool = True,
 ) -> pd.DataFrame:
@@ -298,11 +301,15 @@ def month_data(
     nombres de Bitrix, clasificaciones guardadas y pendientes, área y negocio.
 
     ``persist`` sincroniza el mes con Sheets (sólo el mes que se está viendo;
-    el mes anterior, usado para comparar KPIs, sólo se lee)."""
+    el mes anterior, usado para comparar KPIs, sólo se lee). Sin la lista de
+    ignorados no se sincroniza: se guardarían los números de prueba. La cola se
+    superpone al final, así no se escribe hasta presionar "Sincronizar"."""
     month_bot = cache.filter_by_year_month(bot_raw, year_month)
-    df = apply_persisted(process_month(month_bot, lookup, frozenset(ignored)), year_month)
-    if persist:
+    df = process_month(month_bot, lookup, frozenset(ignored or ()))
+    df = apply_persisted(df, year_month)
+    if persist and ignored is not None:
         sync_month_if_changed(year_month, df, ignored)
+    df = pending.apply_to_df(df)
     df["Area"] = df["Area de interes"].map(cache.area_bucket)
     return cache.attach_deal_names(df, deal_lookup)
 
@@ -372,8 +379,9 @@ def read_months(
             tabs = {}
         for m in todo:
             month_bot = cache.filter_by_year_month(bot_raw, m)
-            df = process_month(month_bot, lookup, frozenset(ignored))
+            df = process_month(month_bot, lookup, frozenset(ignored or ()))
             df = apply_persisted(df, m, tabs.get(m, pd.DataFrame(columns=sheets.BOT_HEADERS)))
+            df = pending.apply_to_df(df)
             df["Area"] = df["Area de interes"].map(cache.area_bucket)
             out[m] = cache.attach_deal_names(df, deal_lookup)
     return {m: out.get(m) for m in months}
@@ -507,6 +515,6 @@ def filter_months(months_bot: list[str]) -> tuple[list[str], str]:
     """(meses del filtro, mes inicial), iguales para todas las páginas: los que
     tienen consultas o ventas y el actual, del más nuevo al más viejo. El
     inicial es el último con consultas."""
-    current = repuestos.now_ar().strftime("%Y-%m")
+    current = periods.now_ar().strftime("%Y-%m")
     months = sorted({*months_bot, *_sales_months(), current}, reverse=True)
     return months, months_bot[0] if months_bot else current

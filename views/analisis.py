@@ -5,8 +5,6 @@ enlazados)."""
 
 from __future__ import annotations
 
-from datetime import datetime
-
 import pandas as pd
 import streamlit as st
 
@@ -22,8 +20,7 @@ def _deals_for(period: periods.Period) -> tuple[pd.DataFrame, list[str]]:
     otro). Sólo los meses que ya empezaron."""
     months = period.months_to_date() or [period.year_month]
     nxt = periods.shift_months(months[-1], 1)
-    now = datetime.now()
-    if nxt <= f"{now.year:04d}-{now.month:02d}":
+    if nxt <= periods.now_ar().strftime("%Y-%m"):
         months.append(nxt)
     deals, _sources, warns = data.load_bitrix_period(tuple(months))
     return deals, warns

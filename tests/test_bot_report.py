@@ -193,7 +193,7 @@ def saved(monkeypatch):
     monkeypatch.setattr(
         sheets,
         "_apply_row_changes",
-        lambda ym, ws, updates, appends: out.extend([*updates.values(), *appends]),
+        lambda ym, ws, updates, appends, drops=(): out.extend([*updates.values(), *appends]),
     )
     return out
 
