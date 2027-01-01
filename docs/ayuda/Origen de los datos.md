@@ -1,6 +1,6 @@
 ## Consultas de WhatsApp
 
-Al terminar cada conversación, el asistente de WhatsApp registra un resumen. La aplicación toma esos registros y agrega:
+El asistente de WhatsApp registra un resumen de cada conversación y lo actualiza mientras avanza. La aplicación toma esos registros y agrega:
 
 - Provincia: se deduce de la característica del teléfono. Los números de otros países figuran como "Extranjero", los que no tienen número como "Sin identificar" y los argentinos con una característica que no figura en la numeración oficial como "Sin verificar". La característica 11 (Ciudad de Buenos Aires y Gran Buenos Aires) se cuenta dentro de Buenos Aires.
 - Localidad: también sale de la característica, según la numeración geográfica del ENACOM. Cada característica corresponde a una localidad cabecera (la 11 figura como AMBA).
@@ -33,7 +33,13 @@ Algunas consultas se clasifican solas:
 
 - Números de otros países: SIN INTERES.
 - Teléfonos que ya figuran en un negocio de Bitrix24: DERIVADO A BITRIX. El nombre del contacto se reemplaza por el registrado en Bitrix24.
-- Consultas que el asistente identificó como técnicas: DERIVADO A TÉCNICA.
+- Consultas que el asistente derivó a servicio técnico: DERIVADO A TÉCNICA.
+- Personas que dejaron de responder sin decir qué necesitaban: SIN RESPUESTAS.
+- Conversaciones que se cerraron sin una necesidad identificada: SIN INTERES, o DERIVADO A RRHH si se trata de un currículum o una búsqueda laboral.
+
+Las tres últimas pueden cambiar solas si la conversación continúa, hasta que se confirmen a mano. Si la persona llegó a decir qué necesitaba y después dejó de responder, la consulta queda SIN CLASIFICAR para revisarla.
+
+VENTA DE REPUESTOS no se asigna sola: se reserva para las ventas concretadas. Una consulta por repuestos se reconoce por su área de interés.
 
 El resto queda SIN CLASIFICAR hasta que se revise en [[Clasificación manual]]. Una clasificación hecha a mano siempre prevalece sobre la automática.
 

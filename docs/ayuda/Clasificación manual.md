@@ -4,7 +4,7 @@ En esta página se revisa cada consulta del mes y se le asigna su clasificación
 
 1. Elegir el mes en la barra lateral.
 2. En la tabla "Reportes del mes", seleccionar una consulta. El color de cada fila indica su clasificación actual.
-3. Leer el resumen de la conversación. Si la persona escribió varias veces en el mes, se incluyen todos los resúmenes.
+3. Leer los datos del reporte (máquina, marca, pedido, empresa y otros, si la persona los dio) y el resumen de la conversación. Si la persona escribió varias veces en el mes, se incluyen todos los resúmenes.
 4. Elegir la clasificación y presionar "Guardar".
 5. Al terminar, presionar "Sincronizar" en la barra lateral para registrar los cambios.
 

@@ -64,6 +64,7 @@ utils/
   phone_ar.py               Formato '+54 9 <area> <local>', provincia y localidad (ENACOM) por código de área
   geo.py                    Conteo por provincia y localidad, mapa de provincias y de burbujas por localidad
   cache.py                  Limpieza, unificación mensual, reglas automáticas, áreas
+  bot_report.py             Lectura del texto de los reportes del bot (sector, columna, detalle)
   informe.py                Informe del período descargable (nota Markdown)
   machinery.py              Clasificación de maquinaria por nombre del negocio
   pending.py                Cola de clasificaciones sin sincronizar
@@ -156,7 +157,18 @@ Se aplican al cargar los reportes del mes:
   y el nombre se reemplaza por el de Bitrix. El cruce usa el índice
   `_bitrix_telefonos` (todos los negocios, se regenera al importar) más los negocios
   del mes.
-- `Tipo de contacto = SI_RESUMEN_G2` → `DERIVADO A TÉCNICA`.
+- Según los campos "Columna" y "Sector" del reporte del bot ("sin sector" = falta
+  o "-"), sin pisar las dos anteriores:
+  - sin sector y columna Sin respuesta → `SIN RESPUESTAS`;
+  - sin sector y columna Cerrados → `SIN INTERES`, o `DERIVADO A RRHH` si el
+    título habla de un currículum o una búsqueda laboral;
+  - sector Búsqueda laboral → `DERIVADO A RRHH`.
+- Columna Serv. Tecnico (en los reportes anteriores a diciembre de 2026, `Tipo de
+  contacto = SI_RESUMEN_G2`) → `DERIVADO A TÉCNICA`, también sobre Bitrix.
+- Las que salen de "Columna" o "Sector" no se guardan en Sheets: el bot actualiza
+  el reporte mientras avanza la conversación y se recalculan en cada carga.
+- `VENTA DE REPUESTOS` no es automática: se reserva para ventas concretadas y se
+  asigna a mano.
 - Resto → `SIN CLASIFICAR` (placeholder: no se guarda en Sheets, así una
   coincidencia posterior con Bitrix lo reclasifica sola).
 
