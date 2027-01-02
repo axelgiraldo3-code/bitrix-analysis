@@ -29,6 +29,10 @@ Si faltan negocios, se muestra la lista y hay que confirmar para poder importar.
 
 Al terminar, la aplicación vuelve a leer lo guardado e indica si coincide con el archivo.
 
+### Historial de cambios de etapa
+
+Bitrix24 sólo informa la etapa actual y la anterior. Por eso, en cada importación la aplicación guarda qué negocios cambiaron de etapa y cuándo, para poder medir más adelante cuánto tarda cada paso. Si un negocio cambia dos veces entre dos importaciones sólo se registra la última, así que conviene importar al menos una vez por semana.
+
 ## Otros botones
 
 - "Limpiar caché": descarta la copia guardada y vuelve a leer todo. Sirve cuando se modificó algo directamente en la planilla.

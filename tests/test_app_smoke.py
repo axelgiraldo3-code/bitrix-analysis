@@ -162,6 +162,7 @@ def _bitrix_month(ym: str) -> pd.DataFrame:
     df["ID negocio"] = ym + "-" + df["ID negocio"]
     df["Fecha creacion"], df["Fecha movimiento"] = created, moved
     df["Nuevo"], df["Tipo maquinaria"], df["Compania"] = "", "", ""
+    df["Responsable"] = ["Asesor 1", "Asesor 1", "Asesor 2", ""]
     return df[sheets.BITRIX_HEADERS]
 
 
@@ -195,6 +196,7 @@ def fake_io(monkeypatch, tmp_path):
         "write_bitrix_months",
         "set_last_bitrix_import",
         "write_phone_index",
+        "append_stage_changes",
         "batch_upsert_bot_rows",
         "save_parts_sale",
         "delete_parts_sale",
@@ -296,6 +298,50 @@ def test_import_without_previous_read_asks_to_confirm(bitrix_tabs, monkeypatch):
     at.checkbox(key="bitrix_import_blind").check().run()
     at.button(key="bitrix_import_run").click().run()
     assert any("no se pudo volver a leer" in w.value for w in at.warning)
+
+
+def test_import_saves_stage_history_first(bitrix_tabs, monkeypatch):
+    """El historial se guarda antes de pisar las etapas y, si falla, avisa sin
+    frenar la importación."""
+    seen = []
+
+    def boom(changes):
+        seen.append((changes["ID negocio"].tolist(), sorted(bitrix_tabs)))
+        raise ConnectionError("corte de red")
+
+    monkeypatch.setattr(sheets, "append_stage_changes", boom)
+    at = _upload(export_csv())
+    at.checkbox(key="bitrix_import_ok").check().run()
+    at.button(key="bitrix_import_run").click().run()
+    assert seen == [(["80"], ["2026-09"])]  # la planilla todavía tenía lo anterior
+    assert any("historial de cambios" in w.value for w in at.warning)
+    assert any("tiene los 4 negocios" in s.value for s in at.success)
+
+
+def _open(url_path: str) -> AppTest:
+    at = AppTest.from_file("../app.py", default_timeout=30).run()
+    at._page_hash = calc_hash(url_path)
+    return at.run()
+
+
+def test_open_portfolio(fake_io):
+    data.imported_deals.clear()
+    at = _open("negocios")
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("2 negocios sin cerrar" in c.value for c in at.caption)
+    data.imported_deals.clear()
+
+
+@pytest.mark.parametrize("url_path", ["negocios", "analisis"])
+def test_portfolio_read_failure_keeps_the_page(fake_io, monkeypatch, url_path):
+    def boom():
+        raise ConnectionError("corte de red")
+
+    data.imported_deals.clear()
+    monkeypatch.setattr(sheets, "read_all_bitrix", boom)
+    at = _open(url_path)
+    assert not at.exception, [e.value for e in at.exception]
+    assert any("No se pudieron leer los negocios" in w.value for w in at.warning)
 
 
 @pytest.mark.parametrize("url_path", ["dashboard", "reporte", "negocios", "repuestos", "analisis"])

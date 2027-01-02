@@ -74,6 +74,9 @@ COL_COMPANY = "Compañía"
 COL_SOURCE = "Origen"
 COL_REASON = "Motivo de baja"
 COL_ORIGIN = "Contacto: Información de origen"
+COL_OWNER = "Responsable"
+# Títulos con los que puede venir el responsable (comparados con ``_key``)
+OWNER_TITLES = {"responsable", "persona responsable"}
 
 # Teléfono del contacto: trabajo > móvil > resto, y el e-mail si no hay
 # teléfono (mismo criterio que con la API).
@@ -103,6 +106,7 @@ EXPECTED_COLUMNS = [
     COL_SOURCE,
     COL_REASON,
     COL_ORIGIN,
+    COL_OWNER,
     PHONE_COLUMNS[0],
     PHONE_COLUMNS[1],
 ]
@@ -122,6 +126,7 @@ DEAL_COLUMNS_OUT = [
     "Fuente",
     "Motivo de baja",
     "Origen",
+    "Responsable",
     "_phone_sig",
 ]
 
@@ -157,6 +162,9 @@ def read_export(raw: bytes) -> pd.DataFrame:
     df = pd.read_csv(io.StringIO(text), sep=sep, dtype=str, keep_default_na=False)
     df.columns = [str(c).strip() for c in df.columns]
     df = df.loc[:, [c for c in df.columns if c and not c.startswith("Unnamed:")]]
+    if COL_OWNER not in df.columns:
+        owner = next((c for c in df.columns if _key(c) in OWNER_TITLES), None)
+        df = df.rename(columns={owner: COL_OWNER}) if owner else df
     missing = [c for c in REQUIRED_COLUMNS if c not in df.columns]
     if missing:
         raise ValueError(
@@ -251,6 +259,7 @@ def normalize_export(raw_df: pd.DataFrame) -> pd.DataFrame:
             "Fuente": col(COL_SOURCE).map(lambda s: SOURCE_DEFAULT_LABELS.get(s, s)),
             "Motivo de baja": col(COL_REASON),
             "Origen": col(COL_ORIGIN),
+            "Responsable": col(COL_OWNER),
             "_created": created,
             "_moved": moved,
         },
@@ -283,6 +292,24 @@ def importable(deals: pd.DataFrame) -> pd.DataFrame:
 
 
 MISSING_COLUMNS = ["ID negocio", "Nombre negocio", "Cliente", "Etapa", "Fecha creacion"]
+# Cambios de etapa entre dos importaciones (el export no trae el historial)
+CHANGE_COLUMNS = ["ID negocio", "Etapa previa", "Etapa nueva", "Fecha del cambio"]
+
+
+def stage_changes(before: pd.DataFrame, after: pd.DataFrame) -> pd.DataFrame:
+    """[``CHANGE_COLUMNS``] de los negocios que están en ambas importaciones con
+    otra etapa. Si ``after`` es un export más viejo, sus etapas no son un avance:
+    los que se movieron antes que en ``before`` no cuentan."""
+    cols = ["ID negocio", "Etapa", "Fecha movimiento"]
+    m = before.reindex(columns=cols).merge(
+        after.reindex(columns=cols), on="ID negocio", suffixes=("_a", "_d")
+    )
+    was, now = (
+        pd.to_datetime(m[f"Fecha movimiento_{s}"], format="%d-%m-%y", errors="coerce") for s in "ad"
+    )
+    m = m[(m["Etapa_a"] != m["Etapa_d"]) & ~(now < was)]
+    out = m[["ID negocio", "Etapa_a", "Etapa_d", "Fecha movimiento_d"]]
+    return out.set_axis(CHANGE_COLUMNS, axis=1).reset_index(drop=True)
 
 
 def compare_deals(before: pd.DataFrame, after: pd.DataFrame) -> dict:
@@ -290,7 +317,8 @@ def compare_deals(before: pd.DataFrame, after: pd.DataFrame) -> dict:
 
     ``antes`` y ``despues``: cantidades; ``nuevos``: sólo en ``after``;
     ``cambian``: en ambas, con otra etapa; ``faltan``: los que estaban en
-    ``before`` y no en ``after``; ``etapas``: [Etapa | Antes | Después |
+    ``before`` y no en ``after``; ``cambios``: detalle para el historial
+    (``stage_changes``); ``etapas``: [Etapa | Antes | Después |
     Diferencia] en el orden del pipeline, con total."""
     old = before.set_index("ID negocio")["Etapa"]
     new = after.set_index("ID negocio")["Etapa"]
@@ -307,6 +335,7 @@ def compare_deals(before: pd.DataFrame, after: pd.DataFrame) -> dict:
         "despues": len(new),
         "nuevos": len(new.index.difference(old.index)),
         "cambian": int((old[both] != new[both]).sum()),
+        "cambios": stage_changes(before, after),
         "faltan": missing[MISSING_COLUMNS].reset_index(drop=True),
         "etapas": counts.rename_axis("Etapa").reset_index(),
     }

@@ -54,6 +54,10 @@ Con la opción Etapas, el alto de cada tramo es la cantidad de negocios y su eti
 
 La opción Total muestra sólo la cantidad de negocios de cada tipo, sin dividir por etapa. Es el gráfico de demanda de productos del informe mensual.
 
+### Etapas del pipeline
+
+Cantidad de negocios del período en cada etapa actual. Muestra dónde se acumulan, por ejemplo si la mayoría sigue pendiente de cotizar.
+
 ### Motivos de baja
 
 Distribución de los motivos cargados en los negocios perdidos. Es la principal referencia para entender por qué no se concretan las ventas.
@@ -75,6 +79,14 @@ Mapa con el porcentaje de negocios por provincia. El selector de la tarjeta perm
 Negocios de clientes que llegaron por un anuncio, según la "Información de origen" cargada en el contacto de Bitrix (por ejemplo, "Anuncio de Facebook, campaña tornos convencionales"). Las variantes de escritura de una misma campaña se agrupan ("corte láser" y "cortadoras láser" cuentan como Cortadora láser).
 
 El selector cambia la vista: Total muestra cuántos negocios trajo cada campaña; Por red los divide entre Facebook e Instagram; Por etapa muestra en qué etapa están hoy, para ver qué campañas traen negocios que avanzan.
+
+## Cartera abierta
+
+Negocios de todos los meses que todavía no se vendieron ni se cerraron, según la última importación de Bitrix24. No depende del período elegido. Los que están en Ganado en Desarrollo no se incluyen, porque ya se vendieron.
+
+- Antigüedad por etapa: cuántos días pasaron desde el último cambio de etapa, en cuatro tramos (hasta 7 días, de 8 a 15, de 16 a 30 y más de 30).
+- Por responsable: los mismos tramos para cada asesor. Aparece cuando el archivo importado trae el responsable del negocio.
+- Los más demorados: los {{negocios_demorados}} negocios que llevan más tiempo en su etapa, para retomarlos primero.
 
 ## Lista de negocios
 

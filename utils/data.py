@@ -9,6 +9,7 @@ persistidas y cola de pendientes).
 from __future__ import annotations
 
 import time
+from datetime import date
 
 import pandas as pd
 import streamlit as st
@@ -179,6 +180,19 @@ def verify_import(deals: pd.DataFrame) -> dict:
     """Después de importar: relee la planilla (sin caché) y la compara con el
     archivo. Si quedó bien, no hay diferencias."""
     return bitrix.compare_deals(sheets.read_all_bitrix(), bitrix.importable(deals))
+
+
+def save_stage_changes(diff: dict | None) -> str:
+    """Suma al historial los cambios de etapa de ``compare_import``. Va antes de
+    importar: después, la planilla ya tiene las etapas nuevas y la diferencia se
+    pierde. Devuelve un aviso si no se pudo; no frena la importación."""
+    if not diff:
+        return ""
+    try:
+        sheets.append_stage_changes(diff["cambios"])
+    except Exception as e:
+        return f"No se pudo guardar el historial de cambios de etapa: {e}"
+    return ""
 
 
 def import_bitrix_export(deals: pd.DataFrame) -> list[str]:
@@ -419,15 +433,6 @@ def _clip(frames: list[pd.DataFrame | None], start, end) -> pd.DataFrame | None:
     return df[(day >= start) & (day <= end)].reset_index(drop=True)
 
 
-def period_data(bot_raw: pd.DataFrame, period: periods.Period) -> pd.DataFrame:
-    """Consultas del período (sin el anterior). En "Mes" es ``current_month``."""
-    if period.is_month:
-        return current_month(bot_raw, period.year_month)
-    by_month = read_months(bot_raw, period.months, period.last_month)
-    df = _clip([by_month[m] for m in period.months], period.start, period.end)
-    return df if df is not None else pd.DataFrame(columns=[*bot_raw.columns, "Area", "Negocio"])
-
-
 def period_with_previous(
     bot_raw: pd.DataFrame, period: periods.Period
 ) -> tuple[pd.DataFrame, pd.DataFrame | None]:
@@ -518,6 +523,28 @@ def deals_with_previous(kind: str, start, end, p_start, p_end):
         {**h_sources, **sources},
         warns + [w for w in h_warns if w not in warns],
     )
+
+
+# -----------------------------------------------------------------------------
+# Cartera: negocios de todos los meses
+# -----------------------------------------------------------------------------
+def portfolio() -> tuple[pd.DataFrame | None, str]:
+    """(todos los negocios importados, uno por ID, con fechas y nombres
+    unificados; aviso). ``None`` si no se pudieron leer."""
+    try:
+        df = imported_deals()
+    except Exception as e:
+        return None, _read_warning(e)
+    return metrics.with_dates(metrics.canonicalize_deals(_prepare_snapshot(df))), ""
+
+
+def import_date() -> date | None:
+    """Día de la última importación de Bitrix: hasta ahí llegan las etapas."""
+    try:
+        ts = sheets.get_last_bitrix_import()
+    except Exception:
+        return None
+    return ts.date() if ts else None
 
 
 # -----------------------------------------------------------------------------

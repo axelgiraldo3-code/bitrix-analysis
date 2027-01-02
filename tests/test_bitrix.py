@@ -179,7 +179,8 @@ def test_read_export_rejects_other_files():
 
 
 def test_export_warnings():
-    assert bitrix.export_warnings(bitrix.read_export(_csv())) == []
+    full = _csv([[*r, "Asesor"] for r in _ROWS], [*_HEADER, "Responsable"])
+    assert bitrix.export_warnings(bitrix.read_export(full)) == []
     header = [h for h in _HEADER if h != "Contacto: Información de origen"]
     rows = [[v for h, v in zip(_HEADER, r) if h in header] for r in _ROWS]
     rows[0][header.index("Contacto: Teléfono del trabajo")] = "5,49342E+12"
@@ -348,3 +349,73 @@ def test_read_all_bitrix_joins_the_months(monkeypatch, deals):
     assert sorted(saved["ID negocio"]) == ["101", "60", "90"]  # el 90 está en dos meses
     d = bitrix.compare_deals(saved, bitrix.importable(deals))
     assert (d["cambian"], len(d["faltan"]), d["nuevos"]) == (0, 0, 1)  # falta septiembre
+
+
+# --- Historial de cambios de etapa ---------------------------------------------------
+def _moved(rows) -> pd.DataFrame:
+    return pd.DataFrame(rows, columns=["ID negocio", "Etapa", "Fecha movimiento"])
+
+
+def test_stage_changes():
+    before = _moved(
+        [("1", "Pendiente de cotizar", "01-11-26"), ("2", "En negociación", "05-11-26")]
+        + [("3", "Cerrado Perdido", "20-11-26"), ("4", "En negociación", "01-11-26")]
+    )
+    after = _moved(
+        [("1", "En negociación", "09-11-26"), ("2", "En negociación", "05-11-26")]
+        # El 3 viene de un export más viejo: no es un cambio. El 5 es nuevo.
+        + [("3", "En negociación", "02-11-26"), ("5", "En negociación", "01-11-26")]
+    )
+    t = bitrix.stage_changes(before, after)
+    assert t.values.tolist() == [["1", "Pendiente de cotizar", "En negociación", "09-11-26"]]
+
+
+class _HistoryTab:
+    def __init__(self):
+        self.rows = []
+
+    def row_values(self, n):
+        return self.rows[n - 1] if self.rows else []
+
+    def update(self, range_name, values, value_input_option):
+        self.rows[:1] = values
+
+    def get_all_values(self):
+        return [list(r) for r in self.rows]
+
+    def append_rows(self, rows, value_input_option, table_range):
+        self.rows += rows
+
+
+def test_stage_history_does_not_repeat(monkeypatch):
+    from types import SimpleNamespace
+
+    from utils import sheets
+
+    tab = _HistoryTab()
+    monkeypatch.setattr(sheets, "_open_dest", lambda: SimpleNamespace(worksheet=lambda t: tab))
+    row = ["1", "Pendiente de cotizar", "En negociación", "09-11-26"]
+    first = pd.DataFrame([row], columns=bitrix.CHANGE_COLUMNS)
+    assert sheets.append_stage_changes(first) == 1
+    more = pd.DataFrame(
+        [row, ["1", "En negociación", "Cerrado Ganado", "12-11-26"]], columns=bitrix.CHANGE_COLUMNS
+    )
+    assert sheets.append_stage_changes(more) == 1  # reimportar no duplica
+    assert sheets.append_stage_changes(more) == 0
+    assert tab.rows[0] == sheets.CHANGES_HEADERS and len(tab.rows) == 3
+    assert tab.rows[1][:4] == row and tab.rows[1][4]
+    assert sheets.append_stage_changes(first.iloc[:0]) == 0
+
+
+# --- Responsable -------------------------------------------------------------------
+@pytest.mark.parametrize("title", ["Responsable", "Persona responsable"])
+def test_owner_column(title):
+    raw = _csv([[*r, "Asesor"] for r in _ROWS], [*_HEADER, title])
+    d = bitrix.normalize_export(bitrix.read_export(raw))
+    assert set(d["Responsable"]) == {"Asesor"}
+    assert set(bitrix.month_activity(d, "2026-11")["Responsable"]) == {"Asesor"}
+
+
+def test_export_without_owner_warns(deals):
+    assert set(deals["Responsable"]) == {""}
+    assert any("Responsable" in w for w in bitrix.export_warnings(bitrix.read_export(_csv())))

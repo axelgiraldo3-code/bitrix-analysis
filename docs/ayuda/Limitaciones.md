@@ -20,7 +20,7 @@
 - La fecha de cierre es la del último movimiento del negocio. Si se modifica un negocio después de cerrarlo, su duración aparece más larga.
 - El tipo de máquina depende del nombre del negocio. Un negocio llamado "Cotización Pérez" queda como "Otro / Sin clasificar". Ver [[Tipos de máquina]].
 - Un negocio perdido sin motivo cargado no aparece en el gráfico de motivos de baja, y uno sin fuente se cuenta como "Sin fuente".
-- No se puede ver cuántos negocios antiguos siguen abiertos sin movimiento.
+- La cartera abierta muestra la situación a la fecha de la última importación, no la que había al final de cada período.
 - La información de Bitrix24 es la de la última importación: lo que cambió después no se ve hasta importar un export nuevo. Ver [[Actualización de los datos]].
 
 ## Ventas de repuestos
@@ -28,7 +28,7 @@
 - Sólo figuran las ventas registradas en la página [[Ventas de repuestos]].
 - La cantidad de ventas no coincide necesariamente con las consultas clasificadas como VENTA DE REPUESTOS: una cuenta ventas de todos los canales; la otra, personas que consultaron por WhatsApp. Registrar una venta no cambia la clasificación de la consulta.
 - La consulta previa se reconoce sólo por el teléfono. Si la venta no lo tiene o es otro número, no se detecta.
-- No se incluyen en el Dashboard ni en el informe descargable.
+- No se incluyen en el Dashboard. El informe descargable las incluye si hay ventas registradas en el período.
 
 ## Mes en curso
 

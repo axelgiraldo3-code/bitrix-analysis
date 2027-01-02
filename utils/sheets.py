@@ -3,7 +3,8 @@
 Convenciones:
 - Libro FUENTE: reportes crudos del bot (una sola pestaña, sin cabecera).
 - Libro DESTINO: persistencia con pestañas por mes: 'YYYY-MM_Bot' y 'YYYY-MM_Bitrix'.
-  Excepción: las ventas de repuestos van en una sola pestaña ('Repuestos_Ventas').
+  Excepción: las ventas de repuestos van en una sola pestaña ('Repuestos_Ventas')
+  y el historial de cambios de etapa, en '_bitrix_cambios'.
 """
 
 from __future__ import annotations
@@ -26,7 +27,7 @@ from google.auth.exceptions import TransportError
 from google.oauth2.service_account import Credentials
 from gspread.utils import ValueRenderOption
 
-from . import repuestos
+from . import bitrix, repuestos
 from .bot_report import SOURCE_COLUMNS
 from .periods import now_ar
 
@@ -103,6 +104,7 @@ BITRIX_HEADERS = [
     "Fuente",
     "Motivo de baja",
     "Origen",
+    "Responsable",
 ]
 
 
@@ -723,6 +725,37 @@ def write_phone_index(df: pd.DataFrame) -> None:
     )
     _set_meta(_PHONE_INDEX_META, now_ar().isoformat(timespec="seconds"))
     read_phone_index.clear()
+
+
+# ---------------------------------------------------------------------------
+# Historial de cambios de etapa (pestaña _bitrix_cambios)
+# ---------------------------------------------------------------------------
+_CHANGES_TAB = "_bitrix_cambios"
+CHANGES_HEADERS = [*bitrix.CHANGE_COLUMNS, "Importado"]
+
+
+def append_stage_changes(changes: pd.DataFrame) -> int:
+    """Agrega al historial los cambios que todavía no están y devuelve cuántos.
+
+    El mismo cambio (negocio, etapa nueva y fecha) no se repite: reintentar una
+    importación o volver a subir el archivo no duplica."""
+    if changes.empty:
+        return 0
+    ws = _ensure_worksheet(_open_dest(), _CHANGES_TAB, CHANGES_HEADERS)
+    key = ["ID negocio", "Etapa nueva", "Fecha del cambio"]
+    saved = _values_to_df(_with_retry(ws.get_all_values), CHANGES_HEADERS)
+    known = set(saved[key].itertuples(index=False, name=None))
+    out = changes[bitrix.CHANGE_COLUMNS].fillna("").astype(str)
+    out = out[[k not in known for k in out[key].itertuples(index=False, name=None)]]
+    if out.empty:
+        return 0
+    stamp = now_ar().isoformat(timespec="seconds")
+    rows = [[*row, stamp] for row in out.values.tolist()]
+    _with_retry(
+        lambda: ws.append_rows(rows, value_input_option="RAW", table_range="A1"),
+        when=is_quota_error,
+    )
+    return len(rows)
 
 
 # ---------------------------------------------------------------------------

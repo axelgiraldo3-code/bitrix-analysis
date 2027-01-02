@@ -6,6 +6,8 @@ Bitrix24, así el mismo indicador da el mismo número en todas las páginas.
 * Consultas: ``class_counts``, ``pct_sin_interes`` y ``bot_trends``.
 * Negocios: ``canonicalize_deals``, ``deal_stats``, ``lost_reasons`` y
   ``deal_trends``.
+* Cartera (negocios de todos los meses): ``open_deals``, ``aging_table``,
+  ``owner_table``, ``slowest``, ``sold_in_progress`` y ``closed_between``.
 """
 
 from __future__ import annotations
@@ -15,7 +17,7 @@ from datetime import date
 import pandas as pd
 
 from . import cache, campaigns, geo, trends
-from .branding import canonical_motivo, canonical_source
+from .branding import BITRIX_STAGE_ORDER, _plain, canonical_motivo, canonical_source
 
 # Clasificaciones que cuentan como falta de interés real
 SIN_INTERES_REAL = ["SIN RESPUESTAS", "SIN INTERES"]
@@ -136,3 +138,90 @@ def deal_trends(monthly: list[dict] | None, months: list[str] | None = None) -> 
     out["zona"] = trends.leader_trend([m["zona"] for m in monthly], geo.NON_PROVINCE_ZONES)
     out["motivo"] = trends.leader_trend([m["motivo"] for m in monthly])
     return out
+
+
+# ---------------------------------------------------------------------------
+# Cartera: negocios de todos los meses, según la última importación
+# ---------------------------------------------------------------------------
+# Días en la etapa actual: (nombre del tramo, hasta cuántos días)
+AGE_BUCKETS = [
+    ("0 a 7 días", 7),
+    ("8 a 15 días", 15),
+    ("16 a 30 días", 30),
+    ("Más de 30 días", float("inf")),
+]
+AGE_NAMES = [name for name, _ in AGE_BUCKETS]
+NO_OWNER = "Sin responsable"
+
+
+def with_dates(deals: pd.DataFrame) -> pd.DataFrame:
+    """Suma ``_cre_dt`` y ``_mov_dt`` (sin movimiento: la creación)."""
+    df = deals.copy()
+    for col, source in (("_cre_dt", "Fecha creacion"), ("_mov_dt", "Fecha movimiento")):
+        df[col] = pd.to_datetime(df[source], format="%d-%m-%y", errors="coerce")
+    df["_mov_dt"] = df["_mov_dt"].fillna(df["_cre_dt"])
+    return df
+
+
+def _stage_starts(deals: pd.DataFrame, *prefixes: str) -> pd.Series:
+    return deals["Etapa"].map(_plain).str.startswith(prefixes).astype(bool)
+
+
+def _age_name(days: float) -> str:
+    return next(name for name, top in AGE_BUCKETS if days <= top)
+
+
+def open_deals(deals: pd.DataFrame, cutoff: date) -> pd.DataFrame:
+    """Negocios sin vender ni cerrar, del más demorado al más nuevo, con
+    ``Días`` en la etapa actual hasta ``cutoff`` y su ``Tramo``. Los que no
+    tienen ninguna fecha quedan afuera: no se sabe cuánto llevan."""
+    d = with_dates(deals)
+    d = d[~_stage_starts(d, "cerrado", "ganado en desarrollo") & d["_mov_dt"].notna()].copy()
+    d["Días"] = (pd.Timestamp(cutoff) - d["_mov_dt"]).dt.days.clip(lower=0).astype(int)
+    d["Tramo"] = d["Días"].map(_age_name).astype(object)
+    owner = d["Responsable"] if "Responsable" in d else pd.Series("", index=d.index)
+    d["Responsable"] = owner.fillna("").astype(str).str.strip().replace("", NO_OWNER)
+    return d.sort_values("Días", ascending=False, kind="stable").reset_index(drop=True)
+
+
+def sold_in_progress(deals: pd.DataFrame) -> int:
+    """Negocios en "Ganado en Desarrollo": ya vendidos, sin terminar."""
+    return int(_stage_starts(deals, "ganado en desarrollo").sum())
+
+
+def stage_sorted(stages) -> list[str]:
+    """Etapas en el orden del pipeline; las desconocidas, al final."""
+    known = [s for s in BITRIX_STAGE_ORDER if s in set(stages)]
+    return known + sorted(set(stages) - set(known))
+
+
+def aging_table(open_: pd.DataFrame) -> pd.DataFrame:
+    """[Etapa | tramos de ``AGE_NAMES`` | Total], en el orden del pipeline."""
+    t = pd.crosstab(open_["Etapa"], open_["Tramo"])
+    t = t.reindex(index=stage_sorted(open_["Etapa"]), columns=AGE_NAMES, fill_value=0)
+    t["Total"] = t.sum(axis=1)
+    return t.rename_axis(index="Etapa", columns=None).reset_index()
+
+
+def owner_table(open_: pd.DataFrame) -> pd.DataFrame:
+    """[Responsable | tramos de ``AGE_NAMES`` | Total], del que más tiene al
+    que menos."""
+    t = pd.crosstab(open_["Responsable"], open_["Tramo"]).reindex(columns=AGE_NAMES, fill_value=0)
+    t["Total"] = t.sum(axis=1)
+    t = t.sort_values("Total", ascending=False, kind="stable")
+    return t.rename_axis(index="Responsable", columns=None).reset_index()
+
+
+def slowest(open_: pd.DataFrame, n: int = 10) -> pd.DataFrame:
+    """Los ``n`` negocios que más llevan en su etapa."""
+    cols = ["Nombre negocio", "Etapa", "Días", "Responsable", "Tipo maquinaria"]
+    names = {"Nombre negocio": "Negocio", "Tipo maquinaria": "Tipo de máquina"}
+    return open_[cols].head(n).rename(columns=names)
+
+
+def closed_between(deals: pd.DataFrame, start: date, end: date) -> pd.DataFrame:
+    """Negocios que llegaron a su etapa de cierre entre ``start`` y ``end``, sin
+    importar cuándo se crearon."""
+    d = with_dates(deals)
+    day = d["_mov_dt"].between(pd.Timestamp(start), pd.Timestamp(end))
+    return d[_stage_starts(d, "cerrado") & day].reset_index(drop=True)

@@ -173,3 +173,50 @@ def test_deals_with_previous_unreadable_month(monkeypatch):
     b, prev, _monthly, _months, sources, warns = data.deals_with_previous("Mes", *DIC, *NOV)
     assert len(b) == 1 and prev is None  # sin lectura no es "0 negocios"
     assert sources["2026-11"] == "error" and warns == ["cuota"]
+
+
+# --- cartera de todos los meses ------------------------------------------------
+def _cartera(rows) -> pd.DataFrame:
+    """rows = [(etapa, etapa anterior, creación, movimiento, responsable), ...]"""
+    cols = ["Etapa", "Etapa anterior", "Fecha creacion", "Fecha movimiento", "Responsable"]
+    df = pd.DataFrame(rows, columns=cols)
+    return df.assign(**{"Nombre negocio": [f"N{i}" for i in df.index], "Tipo maquinaria": "Otro"})
+
+
+def test_open_deals_ages_and_bucket_edges():
+    P = "Pendiente de cotizar"
+    moved = ["31-12-26", "24-12-26", "23-12-26", "16-12-26", "15-12-26", "01-12-26", "30-11-26"]
+    rows = [(P, "", "01-01-26", m, "Ana") for m in moved]
+    rows += [
+        (P, "", "02-01-27", "", ""),  # sin movimiento, creado después del corte
+        (P, "", "", "", "Ana"),  # sin fechas: no se sabe cuánto lleva
+        ("Ganado en Desarrollo", P, "01-01-26", "01-02-26", "Ana"),
+        ("Cerrado Perdido", P, "01-01-26", "01-02-26", "Ana"),
+    ]
+    o = metrics.open_deals(_cartera(rows), date(2026, 12, 31))
+    assert o["Días"].tolist() == [31, 30, 16, 15, 8, 7, 0, 0]
+    t = metrics.aging_table(o)
+    assert t.values.tolist() == [[P, 3, 2, 2, 1, 8]]
+    assert t.columns.tolist() == ["Etapa", *metrics.AGE_NAMES, "Total"]
+    owners = metrics.owner_table(o)
+    assert owners[["Responsable", "Total"]].values.tolist() == [["Ana", 7], ["Sin responsable", 1]]
+    assert metrics.slowest(o, 2)["Negocio"].tolist() == ["N6", "N5"]
+    assert metrics.sold_in_progress(_cartera(rows)) == 1
+
+
+def test_open_deals_without_open_ones():
+    o = metrics.open_deals(
+        _cartera([("Cerrado Ganado", "", "01-01-26", "01-02-26", "")]), date(2026, 12, 31)
+    )
+    assert o.empty and metrics.aging_table(o).empty and metrics.owner_table(o).empty
+
+
+def test_closed_between_ignores_creation_date():
+    rows = [
+        ("Cerrado Ganado", "", "01-03-26", "01-11-26", ""),
+        ("Cerrado Perdido", "", "01-11-26", "30-11-26", ""),
+        ("Cerrado Perdido", "", "01-11-26", "01-12-26", ""),
+        ("En negociación", "", "01-11-26", "10-11-26", ""),
+    ]
+    c = metrics.closed_between(_cartera(rows), date(2026, 11, 1), date(2026, 11, 30))
+    assert c["Nombre negocio"].tolist() == ["N0", "N1"]

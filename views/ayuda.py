@@ -28,6 +28,7 @@ def values() -> dict[str, object]:
         "barras_dashboard": dashboard.TOP_BARS,
         "barras_repuestos": repuestos.TOP_PRODUCTS,
         "dias_bitrix": data.BITRIX_IMPORT_STALE_DAYS,
+        "negocios_demorados": negocios.SLOWEST,
         "tabla_maquinas": machinery.examples_table(),
     }
 
