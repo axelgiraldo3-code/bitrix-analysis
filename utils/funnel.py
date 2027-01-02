@@ -85,3 +85,28 @@ def funnel_counts(consultas: pd.DataFrame, matched: pd.DataFrame) -> list[int]:
         int((matched["_rank"] >= COTIZADO).sum()),
         int((matched["_rank"] >= GANADO).sum()),
     ]
+
+
+# Una consulta derivada no siempre generó un negocio: el contacto pudo tenerlo antes
+DEAL_NEW = "Negocio nuevo"
+DEAL_PREVIOUS = "Ya tenía negocio"
+DEAL_MISSING = "Sin negocio encontrado"
+
+
+def deal_origin(matched: pd.DataFrame, deals: pd.DataFrame) -> pd.Series:
+    """Por consulta derivada: ``DEAL_NEW`` si el teléfono tiene un negocio creado
+    desde el mes de la consulta, ``DEAL_PREVIOUS`` si todos son anteriores y
+    ``DEAL_MISSING`` si no tiene. ``deals``: los de todos los meses, con
+    ``_cre_dt`` y ``_phone_sig``.
+
+    Se compara con el mes y no con el día: los reportes de un número se unifican
+    sobre el último del mes, que puede ser posterior al negocio que generó."""
+    known = deals[deals["_phone_sig"].astype(str) != ""]
+    last = known.groupby("_phone_sig")["_cre_dt"].max()
+    sig = matched["_phone_sig"].astype(str)
+    created = pd.to_datetime(sig.map(last.to_dict()))
+    month = pd.to_datetime(matched["_dt"]).dt.to_period("M").dt.start_time
+    out = pd.Series(DEAL_PREVIOUS, index=matched.index, dtype=object)
+    out[created >= month] = DEAL_NEW
+    out[~sig.isin(last.index)] = DEAL_MISSING
+    return out

@@ -433,15 +433,6 @@ def _clip(frames: list[pd.DataFrame | None], start, end) -> pd.DataFrame | None:
     return df[(day >= start) & (day <= end)].reset_index(drop=True)
 
 
-def period_data(bot_raw: pd.DataFrame, period: periods.Period) -> pd.DataFrame:
-    """Consultas del período (sin el anterior). En "Mes" es ``current_month``."""
-    if period.is_month:
-        return current_month(bot_raw, period.year_month)
-    by_month = read_months(bot_raw, period.months, period.last_month)
-    df = _clip([by_month[m] for m in period.months], period.start, period.end)
-    return df if df is not None else pd.DataFrame(columns=[*bot_raw.columns, "Area", "Negocio"])
-
-
 def period_with_previous(
     bot_raw: pd.DataFrame, period: periods.Period
 ) -> tuple[pd.DataFrame, pd.DataFrame | None]:

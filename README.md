@@ -109,7 +109,10 @@ usa sólo el mes. Se listan los meses con consultas o ventas y el actual.
   año anterior; en un rango, los mismos días justo antes). Tipo de máquina ×
   etapa (total ⇄ etapas), motivos de baja (torta ⇄ barras), fuentes (sólidas ⇄
   apiladas por etapa), mapa + ranking de provincias (con detalle por localidad), campañas de anuncios
-  (total ⇄ por red ⇄ por etapa) y lista de negocios (columna Tipo maquinaria oculta).
+  (total ⇄ por red ⇄ por etapa), etapas del pipeline y lista de negocios (columna
+  Tipo maquinaria oculta). "Cartera abierta": negocios sin cerrar de **todos** los
+  meses a la última importación, por antigüedad en la etapa y por responsable, con
+  los más demorados.
 - **Ventas de repuestos**: carga manual en dólares con IVA incluido, una fila por
   producto y varios productos por venta (teléfono y e-mail opcionales). KPIs
   (facturación, ventas, ticket promedio, producto estrella), productos
@@ -124,7 +127,9 @@ usa sólo el mes. Se listan los meses con consultas o ventas y el actual.
   y "Descargar informe (.md)": borrador del reporte de actividad del período en
   Markdown (estilo Obsidian) que enlaza los gráficos descargados de la app. El
   título lleva el período y debajo un recuadro "Período analizado" lo detalla
-  (nombre, meses, fechas y, si sigue en curso, hasta qué día hay datos).
+  (nombre, meses, fechas y, si sigue en curso, hasta qué día hay datos). Incluye
+  variaciones contra el período anterior, campañas, cierres del período y
+  ventas de repuestos; las secciones sin datos no van.
 
 ### Diseño
 

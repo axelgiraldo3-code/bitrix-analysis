@@ -847,3 +847,26 @@ def test_unify_spelling_joins_accent_variants():
         "",
         "Torno",
     ]
+
+
+# --- origen del negocio de cada derivada ----------------------------------------
+def test_deal_origin():
+    from utils import funnel
+
+    matched = pd.DataFrame(
+        {"_phone_sig": ["1", "2", "3", ""], "_dt": pd.to_datetime(["2026-11-20"] * 4)}
+    )
+    deals = pd.DataFrame(
+        {
+            # El 1 tiene uno viejo y otro del mes, anterior al último reporte
+            "_phone_sig": ["1", "1", "2", ""],
+            "_cre_dt": pd.to_datetime(["2026-03-01", "2026-11-05", "2026-10-31", "2026-11-02"]),
+        }
+    )
+    assert funnel.deal_origin(matched, deals).tolist() == [
+        funnel.DEAL_NEW,
+        funnel.DEAL_PREVIOUS,
+        funnel.DEAL_MISSING,
+        funnel.DEAL_MISSING,
+    ]
+    assert funnel.deal_origin(matched.iloc[:0], deals).empty

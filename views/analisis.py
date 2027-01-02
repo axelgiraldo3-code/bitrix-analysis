@@ -5,10 +5,12 @@ enlazados)."""
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pandas as pd
 import streamlit as st
 
-from utils import charts, data, funnel, informe, periods, ui
+from utils import charts, data, funnel, informe, periods, sheets, ui
 from utils.branding import COTEAR_GRAY
 from utils.styling import style_bitrix_table
 from views.common import period_filter
@@ -59,23 +61,38 @@ def _embudo_card(counts: list[int], period: periods.Period) -> None:
             )
 
 
-def _informe_card(
-    df: pd.DataFrame, deals: pd.DataFrame, period: periods.Period, funnel_counts: list[int]
-) -> None:
+def _previous_deals(period: periods.Period) -> pd.DataFrame | None:
+    """Negocios creados en el período anterior; ``None`` si no hay o no se
+    pudieron leer (el informe muestra "—", no 0)."""
+    prev = period.previous
+    deals, sources, _warns = data.deals_created_between(prev.start, prev.end)
+    return None if deals.empty or "error" in sources.values() else deals
+
+
+def _parts_sales() -> pd.DataFrame | None:
+    """Ventas de repuestos; sin lectura, el informe sale sin esa sección."""
+    try:
+        return sheets.read_parts_sales()[0]
+    except Exception as e:
+        st.warning(f"No se pudieron leer las ventas de repuestos: {e}")
+        return None
+
+
+def _informe_card(period: periods.Period, build: Callable[[], bytes]) -> None:
     """Borrador del reporte de actividad del período para completar a mano."""
     with ui.card("informe", "Reporte de actividad"):
         st.markdown(
             f"Borrador del reporte de **{period.label()}** con las tablas ya armadas: "
-            "calidad de las consultas, embudo de la consulta a la venta, fuentes de los "
-            "negocios, provincias, motivos de baja, eficiencia por fuente, demanda de "
-            "productos y estado del pipeline. Debajo del título detalla el período "
+            "variaciones contra el período anterior, calidad de las consultas, embudo, "
+            "fuentes y campañas, cierres y motivos de baja, etapas, demanda de "
+            "productos y ventas de repuestos. Debajo del título detalla el período "
             "trabajado. Los gráficos se enlazan con el nombre que les pone la app al "
             "descargarlos (con este mismo período elegido): guardalos en una carpeta img "
             "junto a la nota. Las conclusiones quedan marcadas para revisar y completar."
         )
         st.download_button(
             "Descargar informe (.md)",
-            data=informe.md_builder(df, deals, period, funnel_counts),
+            data=build,
             file_name=informe.file_name(period),
             mime="text/markdown",
             icon=":material/download:",
@@ -93,7 +110,7 @@ def render() -> None:
         return
     ui.page_header("Análisis preliminar", f"Gráficos en prueba · {period.label()}")
 
-    df = data.period_data(bot_raw, period)
+    df, prev_df = data.period_with_previous(bot_raw, period)
     if df.empty:
         st.info(f"Sin datos en el {period.noun} seleccionado.")
         return
@@ -103,6 +120,12 @@ def render() -> None:
 
     matched = funnel.match_deals(df, deals)
     counts = funnel.funnel_counts(df, matched)
+    portfolio, portfolio_warn = data.portfolio()
+    if portfolio_warn and portfolio_warn not in warns:
+        st.warning(portfolio_warn)
+    if portfolio is not None and portfolio.empty:
+        portfolio = None  # Bitrix sin importar
+    origins = funnel.deal_origin(matched, portfolio) if portfolio is not None else None
 
     ui.section("De la consulta a la venta")
     _embudo_card(counts, period)
@@ -116,13 +139,36 @@ def render() -> None:
         "<b>Ganadas</b>: <i>Ganado en Desarrollo</i> o <i>Cerrado Ganado</i>.</div>",
         unsafe_allow_html=True,
     )
+    if origins is not None and len(origins):
+        n = origins.value_counts()
+        st.markdown(
+            f"De las {len(origins)} derivadas: **{n.get(funnel.DEAL_NEW, 0)}** con negocio "
+            f"nuevo, **{n.get(funnel.DEAL_PREVIOUS, 0)}** de contactos que ya tenían uno y "
+            f"**{n.get(funnel.DEAL_MISSING, 0)}** sin negocio con ese teléfono."
+        )
 
     ui.section(f"Informe del {period.noun}")
-    _informe_card(df, deals, period, counts)
-
-    listing = matched[["Fecha", "Nombre", "Numero", "Negocio Bitrix", "Etapa Bitrix"]].rename(
-        columns={"Negocio Bitrix": "Negocio", "Etapa Bitrix": "Etapa"}
+    _informe_card(
+        period,
+        informe.md_builder(
+            df,
+            deals,
+            period,
+            counts,
+            prev_bot=prev_df,
+            prev_deals=_previous_deals(period),
+            portfolio=portfolio,
+            cutoff=data.import_date(),
+            origins=origins,
+            parts=_parts_sales(),
+        ),
     )
+
+    cols = ["Fecha", "Nombre", "Numero", "Negocio Bitrix", "Etapa Bitrix"]
+    if origins is not None:
+        matched["Origen del negocio"] = origins
+        cols.append("Origen del negocio")
+    listing = matched[cols].rename(columns={"Negocio Bitrix": "Negocio", "Etapa Bitrix": "Etapa"})
     ui.raw_data(
         "embudo",
         f"Consultas derivadas y su negocio ({len(listing)})",
