@@ -66,6 +66,8 @@ def _result(state: dict) -> None:
             f"Verificado: la planilla tiene los {total} negocios del archivo, con la misma etapa.",
             icon=":material/check_circle:",
         )
+    if state["history"]:
+        st.warning(state["history"])
     if state["diff"]:
         _comparison(state["diff"])
     if st.button("Listo", type="primary", width="stretch", key="bitrix_import_done"):
@@ -133,6 +135,7 @@ def _dialog() -> None:
     ):
         try:
             with st.spinner("Guardando en Google Sheets…"):
+                history_warning = data.save_stage_changes(diff)
                 data.import_bitrix_export(deals)
         except Exception as e:
             data.imported_deals.clear()  # pudo escribirse una parte
@@ -149,6 +152,7 @@ def _dialog() -> None:
             "diff": diff,
             "check": check,
             "error": error,
+            "history": history_warning,
             "total": data.importable_count(deals),
         }
         st.rerun()

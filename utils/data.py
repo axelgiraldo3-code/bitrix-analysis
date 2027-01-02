@@ -181,6 +181,19 @@ def verify_import(deals: pd.DataFrame) -> dict:
     return bitrix.compare_deals(sheets.read_all_bitrix(), bitrix.importable(deals))
 
 
+def save_stage_changes(diff: dict | None) -> str:
+    """Suma al historial los cambios de etapa de ``compare_import``. Va antes de
+    importar: después, la planilla ya tiene las etapas nuevas y la diferencia se
+    pierde. Devuelve un aviso si no se pudo; no frena la importación."""
+    if not diff:
+        return ""
+    try:
+        sheets.append_stage_changes(diff["cambios"])
+    except Exception as e:
+        return f"No se pudo guardar el historial de cambios de etapa: {e}"
+    return ""
+
+
 def import_bitrix_export(deals: pd.DataFrame) -> list[str]:
     """Escribe en Sheets lo que antes traía la API: una pestaña
     ``YYYY-MM_Bitrix`` por cada mes con actividad (negocios creados o movidos
