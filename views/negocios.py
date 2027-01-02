@@ -5,7 +5,7 @@ from __future__ import annotations
 import pandas as pd
 import streamlit as st
 
-from utils import charts, data, geo, kpis, metrics, periods, trends, ui
+from utils import charts, data, geo, informe, kpis, metrics, periods, trends, ui
 from utils.branding import (
     BITRIX_STAGE_COLORS,
     BITRIX_STAGE_ORDER,
@@ -35,6 +35,12 @@ CHART_H = 500
 EVOL_H = 340
 # Altura común de "por fuente" y "por provincia"
 BOTTOM_H = 380
+STAGES_H = 260
+# Cartera abierta: antigüedad y responsables
+OPEN_H = 320
+# Días en la etapa actual, de lo reciente a lo demorado
+AGE_COLORS = dict(zip(metrics.AGE_NAMES, ["#9DB9D6", "#4F80B5", COTEAR_BLUE, "#B10202"]))
+SLOWEST = 15
 
 
 # ---------------------------------------------------------------------------
@@ -250,6 +256,98 @@ def _maquina_card(b: pd.DataFrame, label: str) -> None:
         st.dataframe(t.reset_index(), hide_index=True, width="stretch")
 
     ui.chart_card("maquina_etapa", "Por máquina y etapa", chart, table, controls=controls)
+
+
+def _etapas_card(b: pd.DataFrame, label: str) -> None:
+    """Etapa actual de los negocios del período, en el orden del pipeline."""
+    t = informe.stage_table(b)
+
+    def chart():
+        names = t["Etapa"].tolist()
+        colors = [BITRIX_STAGE_COLORS.get(e, "#BDC3C7") for e in names]
+        opt = charts.hbar(names, t["Cantidad"].tolist(), colors, f"etapas_{label}", label_width=200)
+        ui.echart(opt, height=STAGES_H)
+
+    def table():
+        st.dataframe(
+            t,
+            hide_index=True,
+            width="stretch",
+            column_config={"%": st.column_config.NumberColumn(format="%.1f %%")},
+        )
+
+    ui.chart_card("etapas", "Etapas del pipeline", chart, table)
+
+
+def _aging_card(key: str, title: str, t: pd.DataFrame, filename: str, width: int) -> None:
+    """Negocios abiertos por etapa o responsable (la primera columna de ``t``),
+    partidos por los días que llevan en la etapa."""
+
+    def chart():
+        series = [(name, t[name].tolist(), color) for name, color in AGE_COLORS.items()]
+        opt = charts.stacked_bars(
+            t.iloc[:, 0].tolist(),
+            series,
+            filename,
+            y_name="Negocios",
+            width=width,
+            label_width=150,
+            horizontal=True,
+        )
+        ui.echart(opt, height=OPEN_H)
+
+    def table():
+        st.dataframe(t, hide_index=True, width="stretch")
+
+    ui.chart_card(key, title, chart, table)
+
+
+def _cartera() -> None:
+    """Negocios abiertos de todos los meses, según la última importación."""
+    deals, warn = data.portfolio()
+    if warn:
+        st.warning(warn)
+    if deals is None or deals.empty:
+        return
+    cutoff = data.import_date() or periods.now_ar().date()
+    open_ = metrics.open_deals(deals, cutoff)
+    ui.section("Cartera abierta")
+    sold = metrics.sold_in_progress(deals)
+    st.caption(
+        f"{ui.plural(len(open_), 'negocios')} sin cerrar de todos los meses al "
+        f"{cutoff:%d-%m-%y}: no depende del período elegido. No incluye los que están en "
+        f"Ganado en Desarrollo ({sold}), que ya se vendieron. Los días se cuentan desde el "
+        "último cambio de etapa."
+    )
+    if open_.empty:
+        return
+    c1, c2 = st.columns(2)
+    with c1:
+        _aging_card(
+            "cartera_etapa",
+            "Antigüedad por etapa",
+            metrics.aging_table(open_),
+            f"cartera_antiguedad_{cutoff:%d-%m-%y}",
+            600,
+        )
+    with c2:
+        if (open_["Responsable"] == metrics.NO_OWNER).all():
+            with ui.card("cartera_responsable", "Por responsable"):
+                st.info(
+                    "Ningún negocio trae el responsable: importá un export de Bitrix con "
+                    "esa columna."
+                )
+        else:
+            _aging_card(
+                "cartera_responsable",
+                "Por responsable",
+                metrics.owner_table(open_),
+                f"cartera_responsable_{cutoff:%d-%m-%y}",
+                600,
+            )
+    with ui.card("cartera_demorados", "Los más demorados"):
+        slow = metrics.slowest(open_, SLOWEST)
+        st.dataframe(style_bitrix_table(slow), hide_index=True, width="stretch")
 
 
 @st.fragment
@@ -502,6 +600,7 @@ def render() -> None:
         return  # sin lectura no es "0 negocios": queda sólo el aviso
     if b.empty:
         st.info("No hay negocios de Bitrix creados en este período.")
+        _cartera()
         return
 
     _kpis(
@@ -528,6 +627,7 @@ def render() -> None:
         _maquina_card(b, label)
     with c2:
         _motivos_card(b, label)
+    _etapas_card(b, label)
 
     ui.section("Distribución de negocios")
     c3, c4 = st.columns(2)
@@ -545,6 +645,7 @@ def render() -> None:
             height=BOTTOM_H,
         )
     _campanas_card(b, label)
+    _cartera()
 
     listing_cols = [
         "Fecha movimiento",
@@ -555,6 +656,7 @@ def render() -> None:
         "Compania",
         "Etapa",
         "Etapa anterior",
+        "Responsable",
         "Fuente",
         "Campaña",
         "Motivo de baja",

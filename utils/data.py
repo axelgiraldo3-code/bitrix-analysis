@@ -9,6 +9,7 @@ persistidas y cola de pendientes).
 from __future__ import annotations
 
 import time
+from datetime import date
 
 import pandas as pd
 import streamlit as st
@@ -531,6 +532,28 @@ def deals_with_previous(kind: str, start, end, p_start, p_end):
         {**h_sources, **sources},
         warns + [w for w in h_warns if w not in warns],
     )
+
+
+# -----------------------------------------------------------------------------
+# Cartera: negocios de todos los meses
+# -----------------------------------------------------------------------------
+def portfolio() -> tuple[pd.DataFrame | None, str]:
+    """(todos los negocios importados, uno por ID, con fechas y nombres
+    unificados; aviso). ``None`` si no se pudieron leer."""
+    try:
+        df = imported_deals()
+    except Exception as e:
+        return None, _read_warning(e)
+    return metrics.with_dates(metrics.canonicalize_deals(_prepare_snapshot(df))), ""
+
+
+def import_date() -> date | None:
+    """Día de la última importación de Bitrix: hasta ahí llegan las etapas."""
+    try:
+        ts = sheets.get_last_bitrix_import()
+    except Exception:
+        return None
+    return ts.date() if ts else None
 
 
 # -----------------------------------------------------------------------------

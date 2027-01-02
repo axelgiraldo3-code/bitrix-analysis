@@ -8,6 +8,7 @@
 | Pipeline              | Embudo de ventas de Bitrix24. La aplicación usa el de venta de máquinas.                               |
 | Negocio del período   | Negocio de venta de máquinas creado dentro del período elegido.                                        |
 | En curso              | Negocio que todavía no está en Cerrado Ganado ni en Cerrado Perdido.                                   |
+| Cartera abierta       | Negocios de todos los meses que todavía no se vendieron ni se cerraron.                                |
 | Vida de negocio       | Días entre la creación de un negocio y su cierre.                                                      |
 | Fuente                | Origen del negocio en Bitrix24: redes sociales, sitio web, WhatsApp, recomendación, etc.               |
 | Motivo de baja        | Causa por la que se perdió un negocio.                                                                 |
